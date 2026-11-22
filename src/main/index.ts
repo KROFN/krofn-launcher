@@ -19,13 +19,16 @@ function resolveUserDataDir(): string {
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
-    width: 960,
-    height: 660,
-    minWidth: 800,
-    minHeight: 580,
-    title: "KROFN Launcher",
+    width: 1100,
+    height: 740,
+    minWidth: 960,
+    minHeight: 640,
+    // Frameless shell: the renderer draws its own chrome (drag region,
+    // minimize/close) — the warm-glass design needs the full-bleed canvas.
+    frame: false,
+    title: "KraskovskeMine",
     autoHideMenuBar: true,
-    backgroundColor: "#141821",
+    backgroundColor: "#0d1015",
     webPreferences: {
       preload: path.join(__dirname, "../preload/index.js"),
       contextIsolation: true,
@@ -89,6 +92,15 @@ function registerIpc(orchestrator: LauncherOrchestrator): void {
   ipcMain.handle("krofn:openInstance", async (_event, packId: unknown) => {
     if (typeof packId !== "string") throw new Error("packId must be a string");
     await orchestrator.openInstanceFolder(packId);
+  });
+
+  // Frameless window chrome. Intentionally narrow: only what the custom
+  // topbar buttons need — no generic "execute any window command" surface.
+  ipcMain.handle("krofn:winMinimize", () => {
+    mainWindow?.minimize();
+  });
+  ipcMain.handle("krofn:winClose", () => {
+    mainWindow?.close();
   });
 }
 

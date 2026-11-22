@@ -112,6 +112,9 @@ export interface KrofnBridge {
   openInstanceFolder(packId: string): Promise<void>;
   openDataFolder(): Promise<void>;
   getDiagnostics(): Promise<LauncherDiagnostics>;
+  /** Frameless-window chrome controls (renderer-drawn titlebar). */
+  windowMinimize(): Promise<void>;
+  windowClose(): Promise<void>;
   onProgress(handler: (event: ProgressEvent) => void): () => void;
   onGameEvent(handler: (event: GameState) => void): () => void;
 }

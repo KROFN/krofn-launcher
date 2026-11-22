@@ -164,8 +164,13 @@ node scripts/smoke.mjs --root "%TEMP%\krofn-smoke" --no-launch # только у
 
 - **Electron main** (`src/main`): orchestrator — сценарий «Играть» (§6 ARCHITECTURE.md),
   каталог + кэш, манифест v2, движок синка, XMCL-движок (Java/MC/запуск), IPC.
+- **Renderer**: React, тёплый glass-интерфейс **KraskovskeMine** (отображаемое имя; системное
+  имя пакета/бинарника — KROFN): бренд с каллиграфическим логотипом, ник-капсула,
+  карусель сборок, кнопка Играть с 5 состояниями (Установить/Обновить/Играть/прогресс/игра
+  запущена), настройки в выезжающей стеклянной панели. Всё работает офлайн: шрифты
+  (Inter, Felipa — OFL) и SVG-пейзажи лежат в бандле (`src/renderer/assets`), фоновый
+  пейзаж легко заменить, перегенерировав `scripts/generate-scenes.mjs` или подложив свой файл.
 - **Preload**: contextBridge-мост `window.krofn`, sandbox: true, nodeIntegration: false.
-- **Renderer**: React, минимум UI: ник → сборка → Играть → прогресс/ошибки.
 - **Безопасность**: все пути через path-jail + realpath-проверки; загрузки только https
   с SHA-512+размером и атомарным переименованием; транзакционный журнал
   (`.launcher/transactions/`), бэкапы до замены (`.launcher/backups/`), best-effort

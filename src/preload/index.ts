@@ -15,6 +15,8 @@ export interface KrofnPreloadBridge {
   openInstanceFolder(packId: string): Promise<void>;
   openDataFolder(): Promise<void>;
   getDiagnostics(): Promise<{ appVersion: string; electronVersion: string; dataDir: string; catalogUrl: string }>;
+  windowMinimize(): Promise<void>;
+  windowClose(): Promise<void>;
   onProgress(handler: (event: ProgressEvent) => void): () => void;
   onGameEvent(handler: (event: GameState) => void): () => void;
 }
@@ -48,6 +50,8 @@ const bridge: KrofnPreloadBridge = {
   openInstanceFolder: (packId) => cleanInvoke(ipcRenderer.invoke("krofn:openInstance", packId)),
   openDataFolder: () => cleanInvoke(ipcRenderer.invoke("krofn:openDataFolder")),
   getDiagnostics: () => cleanInvoke(ipcRenderer.invoke("krofn:getDiagnostics")),
+  windowMinimize: () => cleanInvoke(ipcRenderer.invoke("krofn:winMinimize")),
+  windowClose: () => cleanInvoke(ipcRenderer.invoke("krofn:winClose")),
   onProgress: (handler) => subscribe<ProgressEvent>("krofn:progress", handler),
   onGameEvent: (handler) => subscribe<GameState>("krofn:game", handler),
 };
