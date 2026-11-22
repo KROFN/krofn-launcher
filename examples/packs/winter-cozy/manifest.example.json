@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 2,
+  "pack": {
+    "id": "winter-cozy",
+    "name": "winter-cozy",
+    "version": "1.0.0",
+    "minecraftVersion": "1.21.1",
+    "loader": {
+      "type": "fabric",
+      "version": "0.16.9"
+    },
+    "javaMajor": 21,
+    "recommendedRamMb": 4096
+  },
+  "files": [
+    {
+      "path": "mods/winter-mod.jar",
+      "sha512": "cba7f361ab304c7e6c22cbcb9792fdc7a1ea45caf4cff833bd8feec5be4b1f8c31ad82f0770e6c048113ee922facfcb8cc3a05aa6fb70fbf1ee03c86a33dc29b",
+      "sizeBytes": 23,
+      "url": "https://github.com/KROFN/krofn-packs/releases/download/winter-cozy-v1.0.0/mods__winter-mod.jar",
+      "policy": "enforce"
+    },
+    {
+      "path": "config/main.toml",
+      "sha512": "2074a9cc0400a31d7e9a176b823bdf9cf304996e5a3ee17153f362c87a4da1112d0570622a6e336f844427328ca48dc68b84a34864db2bfb44d6f4c8c5a5a3db",
+      "sizeBytes": 19,
+      "url": "https://github.com/KROFN/krofn-packs/releases/download/winter-cozy-v1.0.0/config__main.toml",
+      "policy": "seed-if-missing"
+    }
+  ]
+}

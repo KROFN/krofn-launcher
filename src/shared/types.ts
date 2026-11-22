@@ -1,0 +1,98 @@
+// Shared IPC contract between main process and renderer.
+// This module must stay free of node/electron imports so the renderer can use it.
+
+export interface CatalogPackEntry {
+  id: string;
+  name: string;
+  description: string;
+  latestVersion: string;
+  manifestUrl: string;
+}
+
+export interface Catalog {
+  schemaVersion: 1;
+  packs: CatalogPackEntry[];
+}
+
+export interface CatalogFetchInfo {
+  source: "network" | "cache" | "none";
+  fetchedAt?: string;
+  url: string;
+}
+
+export interface Settings {
+  nickname: string;
+  selectedPackId: string | null;
+  ramMb: number;
+  catalogUrl: string;
+}
+
+export type InstallPhase =
+  | "prepare"
+  | "catalog"
+  | "java"
+  | "minecraft"
+  | "sync"
+  | "launch"
+  | "done";
+
+export interface ProgressEvent {
+  phase: InstallPhase;
+  message: string;
+  /** 0..100 if the phase supports percentage, otherwise omitted. */
+  percent?: number;
+  /** Human readable byte counters, e.g. "12.4 MB / 42 MB". */
+  bytes?: string;
+  packId?: string;
+}
+
+export type GameState =
+  | { state: "idle" }
+  | { state: "checking" }
+  | { state: "installing"; packId: string }
+  | { state: "ready"; packId: string }
+  | { state: "launching"; packId: string }
+  | { state: "running"; packId: string; pid?: number }
+  | { state: "stopped"; packId: string; code: number | null; crashed: boolean }
+  | { state: "error"; message: string; packId?: string };
+
+export interface PackStatusInfo {
+  packId: string;
+  installedVersion: string | null;
+  manifestVersion: string | null;
+  /** installed === manifest version and files verified on last sync */
+  upToDate: boolean;
+  installedAt?: string;
+}
+
+export interface PlayResult {
+  packId: string;
+  versionId: string;
+  pid?: number;
+}
+
+/** Payload for the single-window renderer API exposed via contextBridge. */
+export interface KrofnBridge {
+  getCatalog(): Promise<{ catalog: Catalog | null; info: CatalogFetchInfo }>;
+  getSettings(): Promise<Settings>;
+  saveSettings(patch: Partial<Omit<Settings, "nickname">> & { nickname?: string }): Promise<Settings>;
+  getPackStatus(packId: string): Promise<PackStatusInfo>;
+  play(packId: string): Promise<PlayResult>;
+  repair(packId: string): Promise<PlayResult>;
+  cancelPlay(): Promise<boolean>;
+  openLogs(): Promise<void>;
+  openInstanceFolder(packId: string): Promise<void>;
+  onProgress(handler: (event: ProgressEvent) => void): () => void;
+  onGameEvent(handler: (event: GameState) => void): () => void;
+}
+
+export const NICKNAME_PATTERN = /^[A-Za-z0-9_]{3,16}$/;
+
+export function isValidNickname(nickname: string): boolean {
+  return NICKNAME_PATTERN.test(nickname);
+}
+
+export const DEFAULT_CATALOG_URL = "https://raw.githubusercontent.com/KROFN/krofn-packs/main/catalog.json";
+export const DEFAULT_RAM_MB = 4096;
+export const MIN_RAM_MB = 1024;
+export const MAX_RAM_MB = 24576;

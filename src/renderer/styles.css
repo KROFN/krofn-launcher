@@ -1,0 +1,260 @@
+:root {
+  color-scheme: dark;
+  --bg: #141821;
+  --panel: #1c2230;
+  --panel-2: #232b3d;
+  --accent: #4f8cff;
+  --accent-strong: #2f6ee0;
+  --text: #e8ecf4;
+  --muted: #93a0b8;
+  --danger: #ff6b6b;
+  --ok: #58d68d;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+#root {
+  display: flex;
+  justify-content: center;
+}
+
+.loading {
+  padding: 48px;
+  color: var(--muted);
+}
+
+.app {
+  width: 100%;
+  max-width: 720px;
+  padding: 16px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.brand {
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  font-size: 15px;
+}
+
+.icon-button {
+  background: none;
+  border: 1px solid #33405c;
+  color: var(--muted);
+  border-radius: 6px;
+  font-size: 16px;
+  width: 32px;
+  height: 32px;
+  cursor: pointer;
+}
+
+.icon-button:hover {
+  color: var(--text);
+}
+
+.settings-panel {
+  background: var(--panel);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.settings-row select,
+.settings-row button,
+.nickname-row input {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid #33405c;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 14px;
+}
+
+.settings-row button {
+  cursor: pointer;
+}
+
+.settings-row button:hover {
+  border-color: var(--accent);
+}
+
+.settings-row button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.settings-note {
+  color: var(--muted);
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.nickname-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.nickname-row label {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.nickname-row input {
+  flex: 1;
+}
+
+.packs h2 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  text-transform: uppercase;
+  color: var(--muted);
+  letter-spacing: 0.08em;
+}
+
+.pack-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  background: var(--panel);
+  border: 1px solid #2a3550;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 8px;
+  cursor: pointer;
+  color: var(--text);
+  font-family: inherit;
+}
+
+.pack-card.selected {
+  border-color: var(--accent);
+  background: var(--panel-2);
+}
+
+.pack-card.running {
+  border-color: var(--ok);
+}
+
+.pack-card:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.pack-name {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.pack-meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.catalog-error {
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.catalog-empty {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.play-area {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.play-button {
+  padding: 14px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: var(--accent-strong);
+  color: white;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.play-button:hover:not(:disabled) {
+  background: var(--accent);
+}
+
+.play-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.progress-track {
+  height: 8px;
+  background: var(--panel-2);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+.cancel-button {
+  background: none;
+  border: 1px solid #33405c;
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+  align-self: center;
+}
+
+.status-line {
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  min-height: 18px;
+}
+
+.error-line {
+  text-align: center;
+  color: var(--danger);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+.footer {
+  text-align: center;
+  color: #55627e;
+  font-size: 11px;
+}
