@@ -19,6 +19,20 @@ export class JavaManagerError extends Error {
   }
 }
 
+/** Compact origin hint (first non-internal frames) for support diagnostics. */
+export function describeOrigin(error: unknown): string {
+  const stack = error instanceof Error ? error.stack : undefined;
+  if (!stack) return "";
+  const frames = stack
+    .split("\n")
+    .slice(1)
+    .map((line) => line.trim().replace(/^at\s+/, ""))
+    .filter((line) => !line.startsWith("node:internal") && !line.includes("(node:"))
+    .slice(0, 3)
+    .join(" | ");
+  return frames ? ` [${frames}]` : "";
+}
+
 export interface ManagedJava {
   javaPath: string;
   version: string;
@@ -114,7 +128,7 @@ export async function ensureJava(options: EnsureJavaOptions): Promise<ManagedJav
       manifest = await fetchJavaRuntimeManifest({ target });
     } catch (error) {
       throw new JavaManagerError(
-        `Не удалось получить манифест Java runtime "${target}": ${error instanceof Error ? error.message : String(error)}`,
+        `Не удалось получить манифест Java runtime "${target}": ${error instanceof Error ? error.message : String(error)}${describeOrigin(error)}`,
         "install_failed",
       );
     }

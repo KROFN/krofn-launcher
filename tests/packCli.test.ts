@@ -118,6 +118,6 @@ describe("pack-cli", () => {
     ]);
     expect(stdout).toContain("dry-run");
     expect(stdout).toContain("mods__mod-a.jar");
-    expect(stdout).toContain("winter-cozy-v1.0.0-manifest.json");
+    expect(stdout).toContain("winter-cozy-manifest-v1.0.0.json");
   }, 30000);
 });

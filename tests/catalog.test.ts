@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
-import { fetchCatalog, readCatalogCache, CatalogError, validateCatalog } from "../src/main/catalog";
+import { fetchCatalog, readCatalogCache, CatalogError, validateCatalog, describeCatalogFailure } from "../src/main/catalog";
 
 let workDir: string;
 
@@ -116,5 +116,98 @@ describe("fetchCatalog", () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+});
+
+describe("fetchCatalog failure classification", () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  async function fetchWith(statusOrError: number | Error, cachePath: string, attempts = 1) {
+    return fetchCatalog({
+      url: "https://catalog.example.test/catalog.json",
+      cachePath,
+      attempts,
+    });
+  }
+
+  it("classifies 404 as http_not_found with the URL in the message", async () => {
+    globalThis.fetch = (async () => new Response("404: Not Found", { status: 404 })) as typeof fetch;
+    const cachePath = path.join(workDir, "c404.json");
+    await expect(fetchWith(404, cachePath)).rejects.toMatchObject({
+      kind: "http_not_found",
+      message: expect.stringContaining("https://catalog.example.test/catalog.json"),
+    });
+  });
+
+  it("classifies 403 as http_forbidden", async () => {
+    globalThis.fetch = (async () => new Response("private", { status: 403 })) as typeof fetch;
+    await expect(fetchWith(403, path.join(workDir, "c403.json"))).rejects.toMatchObject({ kind: "http_forbidden" });
+  });
+
+  it("classifies 500 as http_error and does not retry status errors", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      return new Response("boom", { status: 500 });
+    }) as typeof fetch;
+    await expect(fetchWith(500, path.join(workDir, "c500.json"), 3)).rejects.toMatchObject({ kind: "http_error" });
+    expect(calls).toBe(1);
+  });
+
+  it("classifies broken JSON as bad_json, not network", async () => {
+    globalThis.fetch = (async () => new Response("<html>oops</html>", { status: 200 })) as typeof fetch;
+    const cachePath = path.join(workDir, "cbad.json");
+    const { CatalogError: CE } = await import("../src/main/catalog");
+    try {
+      await fetchWith(200, cachePath);
+      expect.unreachable("must throw");
+    } catch (error) {
+      expect(error).toBeInstanceOf(CE);
+      expect((error as CatalogError).kind).toBe("bad_json");
+      expect((error as CatalogError).message).toContain("JSON");
+    }
+    expect(await readCatalogCache(cachePath)).toBeNull();
+  });
+
+  it("retries network failures and succeeds on a later attempt", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      if (calls < 3) throw new TypeError("fetch failed");
+      return new Response(JSON.stringify(validCatalog), { status: 200 });
+    }) as typeof fetch;
+    const cachePath = path.join(workDir, "cretry.json");
+    const { catalog, info } = await fetchWith(0, cachePath, 3);
+    expect(calls).toBe(3);
+    expect(info.source).toBe("network");
+    expect(catalog.packs).toHaveLength(1);
+  });
+
+  it("returns cached catalog with failure info when refresh fails", async () => {
+    const cachePath = path.join(workDir, "cfallback.json");
+    await writeFile(
+      cachePath,
+      JSON.stringify({ fetchedAt: "2026-01-01T00:00:00.000Z", url: "https://catalog.example.test/catalog.json", catalog: validCatalog }),
+      "utf8",
+    );
+    globalThis.fetch = (async () => new Response("404: Not Found", { status: 404 })) as typeof fetch;
+    const { catalog, info } = await fetchWith(404, cachePath);
+    expect(info.source).toBe("cache");
+    expect(info.failure?.kind).toBe("http_not_found");
+    expect(catalog.packs).toHaveLength(1);
+  });
+
+  it("describeCatalogFailure produces user-facing messages", async () => {
+    const notFound = new CatalogError("Каталог не найден (HTTP 404): https://x/catalog.json.", "http_not_found");
+    expect(describeCatalogFailure(notFound).kind).toBe("http_not_found");
+    expect(describeCatalogFailure(notFound).message).toContain("404");
+    const plain = new Error("offline");
+    const described = describeCatalogFailure(plain);
+    expect(described.kind).toBe("network");
+    expect(described.message).toContain("offline");
   });
 });

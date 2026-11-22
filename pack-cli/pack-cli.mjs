@@ -20,8 +20,9 @@
 //        [--execute]
 
 import { createHash } from "node:crypto";
-import { readdir, readFile, writeFile, stat } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, readFile, writeFile, rm, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -212,12 +213,14 @@ async function cmdPublish(args) {
   const manifestPath = path.join(path.resolve(args.dir), "..", `${args.id}-manifest-v${args.version}.json`);
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
 
+  const manifestAssetSlug = assetSlug(`${args.id}-manifest-v${args.version}.json`);
+
   console.log(`Релиз: ${tag}`);
   console.log(`Файлы к загрузке (${files.length} + manifest):`);
   for (const file of files) {
     console.log(`  ${file.slug}  (${file.sizeBytes} байт)`);
   }
-  console.log(`  ${tag}-manifest.json`);
+  console.log(`  ${manifestAssetSlug}`);
 
   if (!args.execute) {
     console.log(`Манифест записан локально: ${manifestPath}`);
@@ -243,11 +246,21 @@ async function cmdPublish(args) {
     console.log(`Создан релиз ${tag}.`);
   }
 
-  // Upload assets (flat slugs) with retries for flaky networks.
-  for (const file of files) {
-    await uploadWithRetry(["release", "upload", tag, file.absolutePath, "--repo", args.repo, "--clobber"], file.slug);
+  // gh release upload names an asset after the file's basename, so stage each
+  // file under its flat slug (e.g. "mods__a.jar") in a temp dir first —
+  // otherwise the manifest URLs would point at assets that do not exist.
+  const staging = await mkdtemp(path.join(tmpdir(), "krofn-pack-"));
+  try {
+    for (const file of files) {
+      await copyFile(file.absolutePath, path.join(staging, file.slug));
+    }
+    for (const file of files) {
+      await uploadWithRetry(["release", "upload", tag, path.join(staging, file.slug), "--repo", args.repo, "--clobber"], file.slug);
+    }
+    await uploadWithRetry(["release", "upload", tag, manifestPath, "--repo", args.repo, "--clobber"], manifestAssetSlug);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
   }
-  await uploadWithRetry(["release", "upload", tag, manifestPath, "--repo", args.repo, "--clobber"], `${tag}-manifest.json`);
 
   // Manifest URLs use the final uploaded asset names.
   console.log("\nГотово. Запись для catalog.json:");

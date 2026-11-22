@@ -3,6 +3,9 @@ import type { CatalogPackEntry, GameState, ProgressEvent, Settings } from "@shar
 
 type RunState = "idle" | "checking" | "installing" | "launching" | "running" | "error";
 
+/** States that keep the UI busy (controls disabled). */
+const BUSY_STATES: readonly RunState[] = ["checking", "installing", "launching"];
+
 interface StatusLine {
   text: string;
   percent?: number;
@@ -37,8 +40,13 @@ export function App() {
   const [nicknameDraft, setNicknameDraft] = useState("");
   const [nicknameDirty, setNicknameDirty] = useState(false);
   const [packs, setPacks] = useState<CatalogPackEntry[]>([]);
-  const [catalogInfo, setCatalogInfo] = useState<{ source: string; fetchedAt?: string } | null>(null);
+  const [catalogInfo, setCatalogInfo] = useState<{
+    source: string;
+    fetchedAt?: string;
+    failure?: { kind: string; message: string };
+  } | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogRefreshing, setCatalogRefreshing] = useState(false);
   const [selectedPackId, setSelectedPackId] = useState<string | null>(null);
   const [installedVersions, setInstalledVersions] = useState<Record<string, string | null>>({});
   const [run, setRun] = useState<RunState>("idle");
@@ -48,24 +56,30 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
 
   const refreshCatalog = useCallback(async () => {
+    setCatalogRefreshing(true);
     setCatalogError(null);
-    const { catalog, info } = await window.krofn.getCatalog();
-    setCatalogInfo({ source: info.source, fetchedAt: info.fetchedAt });
-    if (!catalog) {
-      setPacks([]);
-      setCatalogError("Каталог недоступен. Проверьте интернет.");
-      return;
-    }
-    setPacks(catalog.packs);
-    setSelectedPackId((current) => current ?? catalog.packs[0]?.id ?? null);
-    // Load install state for each pack (best-effort).
-    for (const pack of catalog.packs) {
-      void window.krofn
-        .getPackStatus(pack.id)
-        .then((status) => {
-          setInstalledVersions((current) => ({ ...current, [pack.id]: status.installedVersion }));
-        })
-        .catch(() => undefined);
+    try {
+      const { catalog, info } = await window.krofn.getCatalog();
+      setCatalogInfo({ source: info.source, fetchedAt: info.fetchedAt, failure: info.failure });
+      if (!catalog) {
+        setPacks([]);
+        // Show the *specific* reason (404 / сеть / JSON / валидация), not a generic offline hint.
+        setCatalogError(info.failure?.message ?? `Каталог сборок недоступен: ${info.url}.`);
+        return;
+      }
+      setPacks(catalog.packs);
+      setSelectedPackId((current) => current ?? catalog.packs[0]?.id ?? null);
+      // Load install state for each pack (best-effort).
+      for (const pack of catalog.packs) {
+        void window.krofn
+          .getPackStatus(pack.id)
+          .then((status) => {
+            setInstalledVersions((current) => ({ ...current, [pack.id]: status.installedVersion }));
+          })
+          .catch(() => undefined);
+      }
+    } finally {
+      setCatalogRefreshing(false);
     }
   }, []);
 
@@ -107,7 +121,7 @@ export function App() {
     };
   }, [refreshCatalog]);
 
-  const busy = run === "checking" || run === "installing" || run === "launching";
+  const busy = BUSY_STATES.includes(run);
   const selectedPack = useMemo(() => packs.find((pack) => pack.id === selectedPackId) ?? null, [packs, selectedPackId]);
 
   const saveNickname = async (value: string) => {
@@ -142,8 +156,11 @@ export function App() {
     try {
       await window.krofn.play(selectedPack.id);
     } catch (playError) {
-      // Game error event already carries the message; keep UI consistent.
+      // Game error event also carries the message; make sure the UI is never
+      // stuck in a busy state when the pipeline fails.
       setError(playError instanceof Error ? playError.message : String(playError));
+      setStatus(null);
+      setRun("idle");
     } finally {
       setNicknameDirty(false);
     }
@@ -158,6 +175,8 @@ export function App() {
       await window.krofn.play(selectedPack.id, { repair: true });
     } catch (playError) {
       setError(playError instanceof Error ? playError.message : String(playError));
+      setStatus(null);
+      setRun("idle");
     }
   };
 
@@ -243,9 +262,32 @@ export function App() {
       </section>
 
       <section className="packs">
-        <h2>Сборка</h2>
-        {catalogError && <div className="catalog-error">{catalogError}</div>}
+        <div className="packs-header">
+          <h2>Сборка</h2>
+          <button
+            className="icon-button"
+            title="Обновить каталог"
+            onClick={() => void refreshCatalog()}
+            disabled={catalogRefreshing || busy}
+          >
+            ⟳
+          </button>
+        </div>
+        {catalogError && (
+          <div className="catalog-error">
+            <span>{catalogError}</span>
+            <button onClick={() => void refreshCatalog()} disabled={catalogRefreshing}>
+              Повторить
+            </button>
+          </div>
+        )}
         {packs.length === 0 && !catalogError && <div className="catalog-empty">Сборки не найдены.</div>}
+        {catalogInfo?.source === "cache" && packs.length > 0 && (
+          <div className="catalog-warning">
+            Показана сохранённая копия каталога{catalogInfo.fetchedAt ? ` от ${new Date(catalogInfo.fetchedAt).toLocaleString()}` : ""}
+            {catalogInfo.failure ? `. Обновление не удалось: ${catalogInfo.failure.kind === "network" ? "нет соединения" : "ошибка сервера"}` : ""}.
+          </div>
+        )}
         {packs.map((pack) => {
           const installed = installedVersions[pack.id];
           const isSelected = pack.id === selectedPackId;

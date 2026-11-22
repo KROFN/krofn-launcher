@@ -17,7 +17,7 @@ import {
   type ProgressEvent,
   type Settings,
 } from "@shared/types";
-import { fetchCatalog } from "./catalog";
+import { fetchCatalog, describeCatalogFailure } from "./catalog";
 import { getLauncherPaths, instanceDirs, type LauncherPaths } from "./paths";
 import { buildOfflineProfile, loadSettings, saveSettings } from "./settings";
 import { parsePackManifest, type PackManifestV2 } from "./sync/manifest";
@@ -99,19 +99,22 @@ export class LauncherOrchestrator {
   // ---------------------------------------------------------------- catalog
 
   async getCatalog(): Promise<{ catalog: Catalog | null; info: CatalogFetchInfo }> {
+    const settings = await loadSettings(this.paths.settingsPath);
     try {
-      const settings = await loadSettings(this.paths.settingsPath);
       const result = await fetchCatalog({
         url: settings.catalogUrl,
         cachePath: this.paths.catalogCachePath,
       });
+      if (result.info.source === "cache" && result.info.failure) {
+        void this.log(
+          `[catalog] refresh failed (${result.info.failure.kind}); serving cached copy from ${result.info.fetchedAt ?? "unknown"}`,
+        );
+      }
       return result;
     } catch (error) {
-      void this.log(`[catalog] failed: ${error instanceof Error ? error.message : String(error)}`);
-      return {
-        catalog: null,
-        info: { source: "none", url: (await loadSettings(this.paths.settingsPath)).catalogUrl },
-      };
+      const failure = describeCatalogFailure(error);
+      void this.log(`[catalog] failed: ${failure.kind}: ${failure.message}`);
+      return { catalog: null, info: { source: "none", url: settings.catalogUrl, failure } };
     }
   }
 
@@ -153,7 +156,13 @@ export class LauncherOrchestrator {
       this.progress({ phase: "catalog", message: "Загрузка каталога сборок" });
       const { catalog, info } = await this.getCatalog();
       if (!catalog) {
-        throw new OrchestratorError("Каталог сборок недоступен. Проверьте интернет и адрес каталога.", "catalog");
+        // The failure payload already explains *what* failed (404 / network /
+        // bad JSON / validation) with the URL — do not flatten it to "check
+        // your internet".
+        throw new OrchestratorError(
+          info.failure?.message ?? `Каталог сборок недоступен: ${info.url}.`,
+          "catalog",
+        );
       }
       void info;
       const pack = catalog.packs.find((entry) => entry.id === packId);

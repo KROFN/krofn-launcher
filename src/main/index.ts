@@ -47,6 +47,11 @@ function createWindow(): BrowserWindow {
     mainWindow = null;
   });
 
+  // Without this assignment the module-level mainWindow stays null forever and
+  // every broadcast (progress/game events) is silently dropped — the renderer
+  // would never see progress or errors. Regression guard below on whenReady.
+  mainWindow = window;
+
   return window;
 }
 
@@ -94,7 +99,11 @@ app.whenReady().then(() => {
   orchestrator = new LauncherOrchestrator(broadcast);
   registerIpc(orchestrator);
   void orchestrator.writeDebugInfo();
-  createWindow();
+  const win = createWindow();
+  if (mainWindow !== win) {
+    // createWindow must publish the window to the broadcast module state.
+    void orchestrator.log("[main] ERROR: createWindow did not set mainWindow");
+  }
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

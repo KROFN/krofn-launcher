@@ -14,10 +14,33 @@ export interface Catalog {
   packs: CatalogPackEntry[];
 }
 
+/**
+ * Why a catalog refresh failed. The UI must distinguish "the catalog file is
+ * missing" (404) from "no internet" — telling the user to check their network
+ * when the URL itself is wrong is a lie.
+ */
+export type CatalogFailureKind =
+  | "http_not_found"
+  | "http_forbidden"
+  | "http_error"
+  | "network"
+  | "bad_json"
+  | "invalid";
+
+export interface CatalogFailure {
+  kind: CatalogFailureKind;
+  /** Full user-facing Russian message including the URL and the reason. */
+  message: string;
+  /** Validation issue list (kind === "invalid" only). */
+  issues?: string[];
+}
+
 export interface CatalogFetchInfo {
   source: "network" | "cache" | "none";
   fetchedAt?: string;
   url: string;
+  /** Present when the refresh failed; source may still be "cache" (fallback). */
+  failure?: CatalogFailure;
 }
 
 export interface Settings {

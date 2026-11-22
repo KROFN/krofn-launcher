@@ -25,15 +25,25 @@ function subscribe<T>(channel: string, handler: (payload: T) => void): () => voi
   };
 }
 
+// Electron prefixes IPC-rethrown errors with plumbing the user must not see.
+const IPC_PREFIX = /^Error invoking remote method '[^']+': (Error: |[A-Za-z]+Error: )?/;
+
+function cleanInvoke<T>(promise: Promise<T>): Promise<T> {
+  return promise.catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(message.replace(IPC_PREFIX, ""));
+  });
+}
+
 const bridge: KrofnPreloadBridge = {
-  getCatalog: () => ipcRenderer.invoke("krofn:getCatalog"),
-  getSettings: () => ipcRenderer.invoke("krofn:getSettings"),
-  saveSettings: (patch) => ipcRenderer.invoke("krofn:saveSettings", patch),
-  getPackStatus: (packId) => ipcRenderer.invoke("krofn:getPackStatus", packId),
-  play: (packId, options) => ipcRenderer.invoke("krofn:play", packId, options ?? {}),
-  cancelPlay: () => ipcRenderer.invoke("krofn:cancel"),
-  openLogs: () => ipcRenderer.invoke("krofn:openLogs"),
-  openInstanceFolder: (packId) => ipcRenderer.invoke("krofn:openInstance", packId),
+  getCatalog: () => cleanInvoke(ipcRenderer.invoke("krofn:getCatalog")),
+  getSettings: () => cleanInvoke(ipcRenderer.invoke("krofn:getSettings")),
+  saveSettings: (patch) => cleanInvoke(ipcRenderer.invoke("krofn:saveSettings", patch)),
+  getPackStatus: (packId) => cleanInvoke(ipcRenderer.invoke("krofn:getPackStatus", packId)),
+  play: (packId, options) => cleanInvoke(ipcRenderer.invoke("krofn:play", packId, options ?? {})),
+  cancelPlay: () => cleanInvoke(ipcRenderer.invoke("krofn:cancel")),
+  openLogs: () => cleanInvoke(ipcRenderer.invoke("krofn:openLogs")),
+  openInstanceFolder: (packId) => cleanInvoke(ipcRenderer.invoke("krofn:openInstance", packId)),
   onProgress: (handler) => subscribe<ProgressEvent>("krofn:progress", handler),
   onGameEvent: (handler) => subscribe<GameState>("krofn:game", handler),
 };

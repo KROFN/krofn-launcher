@@ -181,6 +181,40 @@ body {
 .catalog-error {
   color: var(--danger);
   font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(220, 80, 80, 0.08);
+  border: 1px solid rgba(220, 80, 80, 0.35);
+  border-radius: 8px;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+}
+
+.catalog-error button {
+  align-self: flex-start;
+  padding: 4px 12px;
+  font-size: 12px;
+}
+
+.catalog-warning {
+  color: #d9a34a;
+  font-size: 12px;
+  background: rgba(217, 163, 74, 0.08);
+  border: 1px solid rgba(217, 163, 74, 0.3);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+
+.packs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.packs-header h2 {
+  margin: 0;
 }
 
 .catalog-empty {
