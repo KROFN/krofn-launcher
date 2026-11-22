@@ -100,12 +100,12 @@ function buildBackground() {
     </radialGradient>
     <linearGradient id="fog" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#a8b6d8" stop-opacity="0"/>
-      <stop offset="0.5" stop-color="#b8a8c8" stop-opacity="0.13"/>
+      <stop offset="0.5" stop-color="#b8a8c8" stop-opacity="0.07"/>
       <stop offset="1" stop-color="#a8b6d8" stop-opacity="0"/>
     </linearGradient>
     <linearGradient id="warmFog" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#e5a93c" stop-opacity="0"/>
-      <stop offset="0.5" stop-color="#e5a93c" stop-opacity="0.14"/>
+      <stop offset="0.5" stop-color="#e5a93c" stop-opacity="0.09"/>
       <stop offset="1" stop-color="#e5a93c" stop-opacity="0"/>
     </linearGradient>
   </defs>`);

@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { CatalogPackEntry } from "@shared/types";
-import { coverFor } from "../covers";
+import { gradientFor } from "../gradients";
 import { packBadge, type RunState } from "../view-model";
 
 export const SLOT_WIDTH = 440;
@@ -38,9 +38,7 @@ function PackCard({ pack, index, active, installedVersions, run, runningPackId, 
       tabIndex={active ? 0 : -1}
       aria-pressed={active}
     >
-      <span className="pack-cover" aria-hidden="true">
-        <img src={coverFor(pack.id)} alt="" draggable={false} />
-      </span>
+      <span className="pack-cover" style={{ background: gradientFor(pack.id) }} aria-hidden="true" />
       <span className="cover-fade" aria-hidden="true" />
 
       <span className="pack-body">

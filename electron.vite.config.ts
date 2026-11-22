@@ -38,6 +38,9 @@ export default defineConfig({
     resolve: {
       alias: {
         "@shared": resolve(__dirname, "src/shared"),
+        // The launcher wallpaper lives in the project root (wallpaper.jpg) so
+        // re-skinning means replacing one file — alias it into the renderer.
+        "@wallpaper": resolve(__dirname, "wallpaper.jpg"),
       },
     },
   },
