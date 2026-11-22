@@ -150,5 +150,36 @@ export async function runForgeSmoke(options: { root: string; log: (line: string)
   });
   log(`      Версия готова: ${versionId}`);
   void mkdir;
+
+  if (process.env["KROFN_SMOKE_FORGE_LAUNCH"] === "1") {
+    log("Запуск Forge-версии Minecraft (окно появится на короткое время)…");
+    const { launchGame } = await import("../src/main/minecraft/gameLauncher");
+    const gameDir = path.join(options.root, "instances", "forge-smoke", "game");
+    await mkdir(gameDir, { recursive: true });
+    const launched = await launchGame({
+      minecraftDir: path.join(options.root, "minecraft"),
+      gameDir,
+      versionId,
+      javaPath: java.javaPath,
+      profile: { name: "KrofneSmokeTest", id: "00000000-0000-3000-8000-000000000001" },
+      maxMemoryMb: 2048,
+    });
+    log(`      Процесс запущен, pid=${launched.pid}. Ожидание окна игры…`);
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      launched.watcher.on("minecraft-window-ready", () => { if (!settled) { settled = true; resolve(); } });
+      launched.watcher.on("minecraft-exit", (event) => {
+        if (!settled) {
+          settled = true;
+          reject(new Error(`Игра завершилась до окна: код ${event.code}. Crash: ${event.crashReportLocation}`));
+        }
+      });
+      launched.watcher.on("error", (error) => { if (!settled) { settled = true; reject(error); } });
+      setTimeout(() => { if (!settled) { settled = true; reject(new Error("Окно не зафиксировано за 4 минуты")); } }, 240000).unref();
+    });
+    log("      Minecraft (Forge) запущен — окно готово. Закрываем…");
+    launched.process.kill();
+    await new Promise<void>((resolve) => { launched.process.once("exit", () => resolve()); setTimeout(resolve, 15000).unref(); });
+  }
   return { versionId };
 }

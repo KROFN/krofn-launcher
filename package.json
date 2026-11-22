@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@xmcl/core": "2.13.0",
+    "@xmcl/file-transfer": "^1.0.6",
     "@xmcl/installer": "5.4.0",
     "@xmcl/user": "4.4.2"
   },
