@@ -56,6 +56,73 @@ describe("validateCatalog", () => {
   it("rejects wrong schemaVersion", () => {
     expect(() => validateCatalog({ schemaVersion: 2, packs: [] })).toThrow(CatalogError);
   });
+
+  it("accepts optional minecraftVersion and loader metadata", () => {
+    const catalog = validateCatalog({
+      schemaVersion: 1,
+      packs: [
+        {
+          id: "winter-cozy",
+          name: "Зимняя сборка",
+          description: "",
+          latestVersion: "1.0.0",
+          manifestUrl: "https://example.com/m.json",
+          minecraftVersion: "1.21.1",
+          loader: { type: "fabric", version: "0.16.9" },
+        },
+      ],
+    });
+    expect(catalog.packs[0]?.minecraftVersion).toBe("1.21.1");
+    expect(catalog.packs[0]?.loader).toEqual({ type: "fabric", version: "0.16.9" });
+  });
+
+  it("rejects bad loader metadata (latest or unknown type)", () => {
+    expect(() =>
+      validateCatalog({
+        schemaVersion: 1,
+        packs: [
+          {
+            id: "winter-cozy",
+            name: "x",
+            description: "",
+            latestVersion: "1.0.0",
+            manifestUrl: "https://example.com/m.json",
+            loader: { type: "fabric", version: "latest" },
+          },
+        ],
+      }),
+    ).toThrow(CatalogError);
+    expect(() =>
+      validateCatalog({
+        schemaVersion: 1,
+        packs: [
+          {
+            id: "winter-cozy",
+            name: "x",
+            description: "",
+            latestVersion: "1.0.0",
+            manifestUrl: "https://example.com/m.json",
+            loader: { type: "quilt", version: "1.0" },
+          },
+        ],
+      }),
+    ).toThrow(CatalogError);
+    expect(() =>
+      validateCatalog({
+        schemaVersion: 1,
+        packs: [
+          {
+            id: "winter-cozy",
+            name: "x",
+            description: "",
+            latestVersion: "1.0.0",
+            manifestUrl: "https://example.com/m.json",
+            minecraftVersion: "not-a-version",
+          },
+        ],
+      }),
+    ).toThrow(CatalogError);
+  });
 });
 
 describe("fetchCatalog", () => {

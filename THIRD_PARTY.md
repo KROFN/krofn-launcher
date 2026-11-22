@@ -30,12 +30,22 @@ Each adapted file carries a header comment with this attribution.
 
 - [@xmcl/core](https://github.com/Voxelum/x-minecraft-launcher) 2.13.0 — version parsing and game launch.
 - [@xmcl/installer](https://github.com/Voxelum/x-minecraft-launcher) 5.4.0 — vanilla/loader/Java installation.
-- [@xmcl/user](https://github.com/Voxelum/x-minecraft-launcher) 4.4.2 — offline UUID (`getOfflineUUID`).
+- [@xmcl/user](https://github.com/Voxelum/x-minecraft-launcher) 4.2.0 — offline UUID (`getOfflineUUID`).
 
-Pinned to 5.4.0/2.13.0: the newer installer v6 changed to a low-level workflow
+Pinned to 5.4.0/2.13.0/4.2.0: the newer installer v6 changed to a low-level workflow
 API and its npm release (`@xmcl/unzip@2.2.0`) shipped a broken `package.json`
 (`main: ./index.ts`, `workspace:^*` dependency), so the documented classic API
-line is used instead.
+line is used instead. @xmcl/user is pinned to 4.2.0 because 4.4.x pulls a nested
+undici 7, whose `request()` rejects the `throwOnError` option that
+@xmcl/installer 5.4.0 always passes — and in a packaged Electron app the first
+`require("undici")` (from @xmcl/user, imported early for the offline UUID)
+caches the nested v7 copy for every @xmcl package, crashing the Java manifest
+fetch with `invalid throwOnError`. 4.2.0 depends on the same undici 6.0.1 as the
+rest of the stack, so one copy serves all packages.
+
+## lucide-react — ISC
+
+[Icon set](https://lucide.dev) used for the renderer UI icons (monoline SVG).
 
 ## Electron, React, Vite — MIT
 

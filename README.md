@@ -75,8 +75,10 @@ node pack-cli/pack-cli.mjs publish --id winter-cozy --dir ./winter-cozy \
 ```
 
 CLI напечатает готовую JSON-запись для `catalog.json` — добавьте её и закоммитьте.
+Запись включает `minecraftVersion` и `loader` — лаунчер показывает их на карточке сборки.
 
-Версии загрузчиков — **только точные** (`fabric:0.16.9`, `forge:47.2.0`), `latest` запрещён.
+Версии загрузчиков — **только точные** (`fabric:0.16.9`, `forge:47.2.0`), `latest` запрещён
+и в манифесте, и в метаданных каталога.
 Java major: 21 для MC ≥ 1.20.5, 17 для 1.18–1.20.4, 8 для 1.16.5 и старше.
 
 ### 4. Обновление сборки
@@ -90,7 +92,7 @@ Java major: 21 для MC ≥ 1.20.5, 17 для 1.18–1.20.4, 8 для 1.16.5 и
 ```bash
 npm install
 npm run typecheck     # tsc strict: main + renderer
-npm test              # 73 unit/integration теста (vitest)
+npm test              # 82 unit/integration теста (vitest)
 npm run dist          # Windows NSIS + portable .exe в dist/
 ```
 

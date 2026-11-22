@@ -320,6 +320,27 @@ export class LauncherOrchestrator {
     await shell.openPath(this.paths.logsDir);
   }
 
+  async openDataFolder(): Promise<void> {
+    await mkdir(this.paths.root, { recursive: true });
+    await shell.openPath(this.paths.root);
+  }
+
+  async getDiagnostics(): Promise<{
+    appVersion: string;
+    electronVersion: string;
+    dataDir: string;
+    catalogUrl: string;
+  }> {
+    const settings = await loadSettings(this.paths.settingsPath);
+    const { app } = await import("electron");
+    return {
+      appVersion: app.getVersion(),
+      electronVersion: process.versions.electron ?? "",
+      dataDir: this.paths.root,
+      catalogUrl: settings.catalogUrl,
+    };
+  }
+
   async openInstanceFolder(packId: string): Promise<void> {
     const { instanceDir } = instanceDirs(this.paths, packId);
     await mkdir(instanceDir, { recursive: true });

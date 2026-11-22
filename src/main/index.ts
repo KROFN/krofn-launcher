@@ -19,10 +19,10 @@ function resolveUserDataDir(): string {
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
-    width: 760,
-    height: 600,
-    minWidth: 640,
-    minHeight: 480,
+    width: 960,
+    height: 660,
+    minWidth: 800,
+    minHeight: 580,
     title: "KROFN Launcher",
     autoHideMenuBar: true,
     backgroundColor: "#141821",
@@ -84,6 +84,8 @@ function registerIpc(orchestrator: LauncherOrchestrator): void {
   ipcMain.handle("krofn:cancel", async () => orchestrator.cancelPlay());
 
   ipcMain.handle("krofn:openLogs", async () => orchestrator.openLogs());
+  ipcMain.handle("krofn:openDataFolder", async () => orchestrator.openDataFolder());
+  ipcMain.handle("krofn:getDiagnostics", async () => orchestrator.getDiagnostics());
   ipcMain.handle("krofn:openInstance", async (_event, packId: unknown) => {
     if (typeof packId !== "string") throw new Error("packId must be a string");
     await orchestrator.openInstanceFolder(packId);

@@ -126,12 +126,40 @@ export function validateCatalog(candidate: unknown): Catalog {
       issues.push(`packs[${index}].manifestUrl должен быть https:// URL.`);
       continue;
     }
+    // Optional display metadata: minecraftVersion + loader { type, version }.
+    let minecraftVersion: string | undefined;
+    if (e.minecraftVersion !== undefined) {
+      if (typeof e.minecraftVersion !== "string" || !/^\d+\.\d+(\.\d+)?(-pre\d+|rc\d+)?$/.test(e.minecraftVersion)) {
+        issues.push(`packs[${index}].minecraftVersion некорректен.`);
+        continue;
+      }
+      minecraftVersion = e.minecraftVersion;
+    }
+    let loader: CatalogPackEntry["loader"] | undefined;
+    if (e.loader !== undefined) {
+      const l = e.loader as Record<string, unknown>;
+      const type = l?.type;
+      const version = l?.version;
+      if (
+        typeof type !== "string" ||
+        (type !== "fabric" && type !== "forge") ||
+        typeof version !== "string" ||
+        version.trim().length === 0 ||
+        version.toLowerCase() === "latest"
+      ) {
+        issues.push(`packs[${index}].loader должен быть { type: "fabric"|"forge", version } без latest.`);
+        continue;
+      }
+      loader = { type, version };
+    }
     packs.push({
       id: e.id,
       name: e.name,
       description: e.description,
       latestVersion: e.latestVersion,
       manifestUrl: e.manifestUrl,
+      ...(minecraftVersion ? { minecraftVersion } : {}),
+      ...(loader ? { loader } : {}),
     });
   }
 

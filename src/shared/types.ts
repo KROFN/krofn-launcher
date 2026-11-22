@@ -7,6 +7,12 @@ export interface CatalogPackEntry {
   description: string;
   latestVersion: string;
   manifestUrl: string;
+  /** Optional display metadata published alongside the manifest. */
+  minecraftVersion?: string;
+  loader?: {
+    type: "fabric" | "forge";
+    version: string;
+  };
 }
 
 export interface Catalog {
@@ -100,13 +106,21 @@ export interface KrofnBridge {
   getSettings(): Promise<Settings>;
   saveSettings(patch: Partial<Omit<Settings, "nickname">> & { nickname?: string }): Promise<Settings>;
   getPackStatus(packId: string): Promise<PackStatusInfo>;
-  play(packId: string): Promise<PlayResult>;
-  repair(packId: string): Promise<PlayResult>;
+  play(packId: string, options?: { repair?: boolean }): Promise<PlayResult>;
   cancelPlay(): Promise<boolean>;
   openLogs(): Promise<void>;
   openInstanceFolder(packId: string): Promise<void>;
+  openDataFolder(): Promise<void>;
+  getDiagnostics(): Promise<LauncherDiagnostics>;
   onProgress(handler: (event: ProgressEvent) => void): () => void;
   onGameEvent(handler: (event: GameState) => void): () => void;
+}
+
+export interface LauncherDiagnostics {
+  appVersion: string;
+  electronVersion: string;
+  dataDir: string;
+  catalogUrl: string;
 }
 
 export const NICKNAME_PATTERN = /^[A-Za-z0-9_]{3,16}$/;
