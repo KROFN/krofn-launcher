@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import { FileText, HardDrive, ShieldCheck, X } from "lucide-react";
+import { ClipboardCopy, FileText, HardDrive, ShieldCheck, X } from "lucide-react";
 import type { Settings } from "@shared/types";
 import { MAX_RAM_MB, MIN_RAM_MB } from "@shared/types";
 import type { CatalogInfo, Diagnostics } from "../view-model";
@@ -13,8 +13,10 @@ interface SettingsDrawerProps {
   selectedPackName: string | null;
   busy: boolean;
   gameRunning: boolean;
+  collectingLogs: boolean;
   onRamChange: (ramMb: number) => void;
   onRepair: () => void;
+  onCollectLogs: () => void;
 }
 
 const SLIDER_STEP = 512;
@@ -37,8 +39,10 @@ export function SettingsDrawer({
   selectedPackName,
   busy,
   gameRunning,
+  collectingLogs,
   onRamChange,
   onRepair,
+  onCollectLogs,
 }: SettingsDrawerProps) {
   // Visual slider value updates locally during the drag; the (disk) save is
   // committed on release / keyboard so a single drag does not spam settings.json.
@@ -145,6 +149,16 @@ export function SettingsDrawer({
             <button type="button" className="drawer-btn" onClick={() => void window.krofn.openLogs()} tabIndex={open ? 0 : -1}>
               <FileText size={15} aria-hidden="true" />
               Логи лаунчера
+            </button>
+            <button
+              type="button"
+              className="drawer-btn"
+              onClick={onCollectLogs}
+              disabled={collectingLogs}
+              tabIndex={open ? 0 : -1}
+            >
+              <ClipboardCopy size={15} aria-hidden="true" />
+              {collectingLogs ? "Сбор логов…" : "Собрать логи"}
             </button>
           </section>
 

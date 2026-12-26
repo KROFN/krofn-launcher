@@ -57,6 +57,60 @@ export async function backupFileForReplace(options: {
   return { backupRelativePath: backupSafePath.relativePath };
 }
 
+const RENAME_ATTEMPTS = 5;
+const RENAME_MIN_DELAY_MS = 50;
+const RENAME_MAX_DELAY_MS = 150;
+
+function isRetryableRenameError(error: unknown): boolean {
+  const code = (error as { code?: string } | null)?.code;
+  return code === "EPERM" || code === "EBUSY";
+}
+
+function renameDelayMs(): number {
+  return RENAME_MIN_DELAY_MS + Math.floor(Math.random() * (RENAME_MAX_DELAY_MS - RENAME_MIN_DELAY_MS + 1));
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Atomic file copy: copy to a sibling temp file, then rename over the target.
+ * On Windows antivirus/indexers can briefly lock the destination and make
+ * rename fail with EPERM/EBUSY — retry with a short backoff before giving up.
+ * The temp file is always cleaned up on failure, so a truncated file never
+ * appears at the destination path.
+ */
+export async function atomicCopyFile(
+  sourceAbsolutePath: string,
+  targetAbsolutePath: string,
+  options: { attempts?: number; delayMs?: () => number } = {},
+): Promise<void> {
+  const attempts = Math.max(1, options.attempts ?? RENAME_ATTEMPTS);
+  const nextDelay = options.delayMs ?? renameDelayMs;
+  const tempPath = `${targetAbsolutePath}.krofn-tmp-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+  try {
+    await copyFile(sourceAbsolutePath, tempPath);
+  } catch (error) {
+    await rm(tempPath, { force: true }).catch(() => undefined);
+    throw error;
+  }
+
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      await rename(tempPath, targetAbsolutePath);
+      return;
+    } catch (error) {
+      lastError = error;
+      if (!isRetryableRenameError(error) || attempt >= attempts) break;
+      await delay(nextDelay());
+    }
+  }
+  await rm(tempPath, { force: true }).catch(() => undefined);
+  throw lastError;
+}
+
 export async function copyVerifiedFileIntoPlace(options: {
   jail: TargetJail;
   sourceAbsolutePath: string;
@@ -70,7 +124,28 @@ export async function copyVerifiedFileIntoPlace(options: {
   if (!sourceStat.isFile()) {
     throw new UnsafeMutationError(`Cache source is not a regular file: ${options.sourceAbsolutePath}`, options.sourceAbsolutePath);
   }
-  await copyFile(options.sourceAbsolutePath, targetSafe.absolutePath);
+  await atomicCopyFile(options.sourceAbsolutePath, targetSafe.absolutePath);
+}
+
+/** Remove a file created by the current transaction during rollback. */
+export async function removeCreatedFile(options: {
+  jail: TargetJail;
+  targetRelativePath: string;
+}): Promise<void> {
+  const targetSafe = options.jail.resolve(options.targetRelativePath);
+  await assertContainedMutationPath(options.jail.targetRoot, targetSafe.absolutePath);
+  try {
+    const fileStat = await lstat(targetSafe.absolutePath);
+    if (fileStat.isDirectory()) {
+      // Never recursively delete: a directory that appeared at a file path is
+      // not something this transaction created.
+      return;
+    }
+  } catch (error) {
+    if (isNotFoundError(error)) return;
+    throw error;
+  }
+  await rm(targetSafe.absolutePath, { force: true });
 }
 
 export async function quarantineFile(options: {
@@ -97,7 +172,7 @@ export async function restoreBackup(options: {
   const targetSafe = options.jail.resolve(options.targetRelativePath);
   await mkdir(path.dirname(targetSafe.absolutePath), { recursive: true });
   await assertContainedMutationPath(options.jail.targetRoot, targetSafe.absolutePath);
-  await copyFile(backupSafe.absolutePath, targetSafe.absolutePath);
+  await atomicCopyFile(backupSafe.absolutePath, targetSafe.absolutePath);
 }
 
 function isInside(root: string, candidate: string): boolean {

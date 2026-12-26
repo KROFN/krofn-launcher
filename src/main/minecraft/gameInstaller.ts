@@ -41,6 +41,8 @@ export interface EnsureGameOptions {
   loaderVersion: string;
   javaPath?: string;
   signal?: AbortSignal;
+  /** Force loader re-installation and dependency re-verification. */
+  repair?: boolean;
   onProgress?: (message: string, percent?: number) => void;
 }
 
@@ -182,19 +184,19 @@ export async function ensureGameReady(options: EnsureGameOptions): Promise<Ensur
       `fabric-loader-${options.loaderVersion}-${options.minecraftVersion}`,
     ];
     const existing = await findExistingVersion(options.minecraftDir, fabricIds);
-    if (existing) {
+    if (existing && !options.repair) {
       installedVersionId = existing;
     } else {
-      options.onProgress?.(`Установка Fabric ${options.loaderVersion}`);
+      options.onProgress?.(options.repair ? `Проверка Fabric ${options.loaderVersion}` : `Установка Fabric ${options.loaderVersion}`);
       installedVersionId = await ensureFabric(options);
     }
   } else {
     const forgeId = `${options.minecraftVersion}-forge-${options.loaderVersion}`;
     const hasForge = await hasLocalVersion(options.minecraftDir, forgeId);
-    if (hasForge) {
+    if (hasForge && !options.repair) {
       installedVersionId = forgeId;
     } else {
-      options.onProgress?.(`Установка Forge ${options.loaderVersion} (может занять несколько минут)`);
+      options.onProgress?.(`${options.repair ? "Проверка" : "Установка"} Forge ${options.loaderVersion} (может занять несколько минут)`);
       installedVersionId = await ensureForge(options);
     }
   }

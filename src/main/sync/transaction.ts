@@ -21,6 +21,8 @@ export interface TransactionJournal {
   completedOperations: Array<{ type: string; path: string; at: string }>;
   backupRecords: Array<{ path: string; backupPath: string }>;
   quarantineRecords: Array<{ from: string; to: string }>;
+  /** Files newly created by this transaction (download_install / download_seed). */
+  createdRecords: Array<{ path: string }>;
   error?: { name: string; message: string };
 }
 
@@ -55,6 +57,7 @@ export async function createTransaction(plan: SyncPlan, transactionId?: string):
     completedOperations: [],
     backupRecords: [],
     quarantineRecords: [],
+    createdRecords: [],
   };
   await writeJournalFile(journalSafePath.absolutePath, journal);
   return { journal, journalPath: journalSafePath.absolutePath, jail, transactionId: id };
@@ -86,6 +89,15 @@ export async function recordQuarantine(created: CreatedTransaction, from: string
   const updated: TransactionJournal = {
     ...created.journal,
     quarantineRecords: [...created.journal.quarantineRecords, { from, to }],
+  };
+  await writeJournalFile(created.journalPath, updated);
+  created.journal = updated;
+}
+
+export async function recordCreatedFile(created: CreatedTransaction, path: string): Promise<void> {
+  const updated: TransactionJournal = {
+    ...created.journal,
+    createdRecords: [...created.journal.createdRecords, { path }],
   };
   await writeJournalFile(created.journalPath, updated);
   created.journal = updated;

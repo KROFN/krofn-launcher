@@ -100,6 +100,23 @@ export interface PlayResult {
   pid?: number;
 }
 
+export interface CrashEvent {
+  packId: string;
+  code: number | null;
+  /** "exit_code" — non-zero exit; "crash_report" — early exit with a fresh crash report; "process_error" — spawn/watcher error. */
+  reason: "exit_code" | "crash_report" | "process_error";
+}
+
+export type UpdateEvent =
+  | { state: "available"; version: string; portable: boolean }
+  | { state: "downloading"; version?: string; percent?: number }
+  | { state: "downloaded"; version?: string }
+  | { state: "error"; message: string };
+
+export type DiagnosticsResult =
+  | { ok: true; url: string }
+  | { ok: false; filePath: string; error: string };
+
 /** Payload for the single-window renderer API exposed via contextBridge. */
 export interface KrofnBridge {
   getCatalog(): Promise<{ catalog: Catalog | null; info: CatalogFetchInfo }>;
@@ -112,11 +129,15 @@ export interface KrofnBridge {
   openInstanceFolder(packId: string): Promise<void>;
   openDataFolder(): Promise<void>;
   getDiagnostics(): Promise<LauncherDiagnostics>;
+  collectLogs(packId?: string): Promise<DiagnosticsResult>;
+  startUpdate(): Promise<void>;
   /** Frameless-window chrome controls (renderer-drawn titlebar). */
   windowMinimize(): Promise<void>;
   windowClose(): Promise<void>;
   onProgress(handler: (event: ProgressEvent) => void): () => void;
   onGameEvent(handler: (event: GameState) => void): () => void;
+  onCrash(handler: (event: CrashEvent) => void): () => void;
+  onUpdateEvent(handler: (event: UpdateEvent) => void): () => void;
 }
 
 export interface LauncherDiagnostics {
@@ -130,6 +151,13 @@ export const NICKNAME_PATTERN = /^[A-Za-z0-9_]{3,16}$/;
 
 export function isValidNickname(nickname: string): boolean {
   return NICKNAME_PATTERN.test(nickname);
+}
+
+/** Strict pack id allowed across IPC and filesystem path building. */
+export const PACK_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+export function isValidPackId(value: unknown): value is string {
+  return typeof value === "string" && PACK_ID_PATTERN.test(value);
 }
 
 export const DEFAULT_CATALOG_URL = "https://raw.githubusercontent.com/KROFN/krofn-packs/main/catalog.json";

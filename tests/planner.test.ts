@@ -93,6 +93,17 @@ describe("buildPlan", () => {
     expect(onDisk).toBe("user-edited");
   });
 
+  it("repair mode plans backup_replace for mismatched seed-if-missing files", async () => {
+    await writeLocal("config/mod.toml", "user-edited");
+    const manifestV2 = manifest([{ path: "config/mod.toml", content: "upstream", policy: "seed-if-missing" }]);
+    const normal = await buildPlan({ manifest: manifestV2, gameDir: workDir });
+    expect(normal.entries.find((entry) => entry.path === "config/mod.toml")?.action).toBe("keep_local");
+    const repair = await buildPlan({ manifest: manifestV2, gameDir: workDir, repair: true });
+    expect(repair.entries.find((entry) => entry.path === "config/mod.toml")?.action).toBe("backup_replace");
+    expect(repair.summary.toReplace).toBe(1);
+    expect(repair.summary.keptLocal).toBe(0);
+  });
+
   it("quarantines stale mods (removed from manifest) to .launcher/disabled", async () => {
     await writeLocal("mods/stale.jar", "stale");
     const manifestV2 = manifest([{ path: "mods/keep.jar" }]);

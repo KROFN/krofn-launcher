@@ -215,13 +215,36 @@ describe("fetchCatalog failure classification", () => {
     await expect(fetchWith(403, path.join(workDir, "c403.json"))).rejects.toMatchObject({ kind: "http_forbidden" });
   });
 
-  it("classifies 500 as http_error and does not retry status errors", async () => {
+  it("classifies 500 as http_error and retries transient 5xx up to the attempt limit", async () => {
     let calls = 0;
     globalThis.fetch = (async () => {
       calls += 1;
       return new Response("boom", { status: 500 });
     }) as typeof fetch;
     await expect(fetchWith(500, path.join(workDir, "c500.json"), 3)).rejects.toMatchObject({ kind: "http_error" });
+    expect(calls).toBe(3);
+  });
+
+  it("retries a transient 5xx and succeeds on a later attempt", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      if (calls === 1) return new Response("boom", { status: 503 });
+      return new Response(JSON.stringify(validCatalog), { status: 200 });
+    }) as typeof fetch;
+    const { catalog, info } = await fetchWith(0, path.join(workDir, "c503.json"), 3);
+    expect(calls).toBe(2);
+    expect(info.source).toBe("network");
+    expect(catalog.packs).toHaveLength(1);
+  });
+
+  it("does not retry 404", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      return new Response("missing", { status: 404 });
+    }) as typeof fetch;
+    await expect(fetchWith(404, path.join(workDir, "c404-retry.json"), 3)).rejects.toMatchObject({ kind: "http_not_found" });
     expect(calls).toBe(1);
   });
 

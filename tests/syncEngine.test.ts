@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
 import { syncInstance, readInstanceState } from "../src/main/sync/syncEngine";
+import { atomicCopyFile } from "../src/main/sync/mutation";
 import type { PackManifestV2 } from "../src/main/sync/manifest";
 import type { Downloader } from "../src/main/sync/verifiedCache";
 
@@ -310,6 +311,89 @@ describe("syncInstance", () => {
     await rm(path.join(gameDir, "mods", "c.jar"), { recursive: true });
   });
 
+  it("deletes newly created files on rollback (download_install and download_seed)", async () => {
+    const v1 = buildManifest("winter-cozy", "1.0.0", [
+      { path: "mods/a.jar", content: "mod-a" },
+      { path: "config/main.toml", content: "cfg", policy: "seed-if-missing" },
+      { path: "mods/c.jar", content: "mod-c" },
+    ]);
+    // Sabotage the last target (c.jar is a directory) so the copy fails after
+    // a.jar and config/main.toml were created.
+    await mkdir(path.join(gameDir, "mods", "c.jar"), { recursive: true });
+
+    await expect(
+      syncInstance({
+        gameDir,
+        manifestRaw: v1.raw,
+        manifest: v1.manifest,
+        cacheRoot,
+        versionId: "x",
+        downloader: mockDownloader({ "mods/a.jar": "mod-a", "config/main.toml": "cfg", "mods/c.jar": "mod-c" }),
+      }),
+    ).rejects.toThrow();
+
+    // Both newly created files were removed by rollback.
+    expect(existsSync(path.join(gameDir, "mods", "a.jar"))).toBe(false);
+    expect(existsSync(path.join(gameDir, "config", "main.toml"))).toBe(false);
+    // No atomic-copy temp files left behind.
+    const modsEntries = await readdir(path.join(gameDir, "mods"));
+    expect(modsEntries).toEqual(["c.jar"]);
+    const configEntries = await readdir(path.join(gameDir, "config")).catch(() => []);
+    expect(configEntries).toEqual([]);
+
+    const journalsDir = path.join(gameDir, ".launcher", "transactions");
+    const journals = (await readdir(journalsDir)).sort();
+    const journal = JSON.parse(await readFile(path.join(journalsDir, journals[journals.length - 1]!), "utf8"));
+    expect(journal.status).toBe("rolled_back");
+    expect(journal.createdRecords.map((record: { path: string }) => record.path).sort()).toEqual([
+      "config/main.toml",
+      "mods/a.jar",
+    ]);
+
+    await rm(path.join(gameDir, "mods", "c.jar"), { recursive: true });
+  });
+
+  it("repair mode restores a modified seed-if-missing file, backs up the local copy and keeps saves/options", async () => {
+    const v1 = buildManifest("winter-cozy", "1.0.0", [
+      { path: "mods/a.jar", content: "mod-a" },
+      { path: "config/main.toml", content: "upstream", policy: "seed-if-missing" },
+    ]);
+    const downloader = mockDownloader({ "mods/a.jar": "mod-a", "config/main.toml": "upstream" });
+    await syncInstance({ gameDir, manifestRaw: v1.raw, manifest: v1.manifest, cacheRoot, versionId: "x", downloader });
+
+    await writeFile(path.join(gameDir, "config", "main.toml"), "user-edited");
+    await mkdir(path.join(gameDir, "saves", "world"), { recursive: true });
+    await writeFile(path.join(gameDir, "saves", "world", "level.dat"), "world-data");
+    await writeFile(path.join(gameDir, "options.txt"), "fov:1.0");
+
+    // Normal Play preserves the user edit.
+    await syncInstance({ gameDir, manifestRaw: v1.raw, manifest: v1.manifest, cacheRoot, versionId: "x", downloader });
+    expect(await readFile(path.join(gameDir, "config", "main.toml"), "utf8")).toBe("user-edited");
+
+    // Repair restores the pack's file and keeps the user's copy in backups.
+    const repaired = await syncInstance({
+      gameDir,
+      manifestRaw: v1.raw,
+      manifest: v1.manifest,
+      cacheRoot,
+      versionId: "x",
+      downloader,
+      repair: true,
+    });
+    expect(repaired.changedFiles).toContain("config/main.toml");
+    expect(await readFile(path.join(gameDir, "config", "main.toml"), "utf8")).toBe("upstream");
+
+    const backupsRoot = path.join(gameDir, ".launcher", "backups");
+    const txDirs = await readdir(backupsRoot);
+    const backupFiles = await readdir(path.join(backupsRoot, txDirs[0]!, "config"));
+    expect(backupFiles).toContain("main.toml");
+    expect(await readFile(path.join(backupsRoot, txDirs[0]!, "config", "main.toml"), "utf8")).toBe("user-edited");
+
+    // Saves and options are never touched by repair.
+    expect(await readFile(path.join(gameDir, "saves", "world", "level.dat"), "utf8")).toBe("world-data");
+    expect(await readFile(path.join(gameDir, "options.txt"), "utf8")).toBe("fov:1.0");
+  });
+
   it("aborts when the signal fires before downloads", async () => {
     const { manifest, raw } = buildManifest("winter-cozy", "1.0.0", [{ path: "mods/a.jar", content: "mod-a" }]);
     const controller = new AbortController();
@@ -357,6 +441,41 @@ describe("syncInstance", () => {
     expect(second.downloads).toBe(0);
     expect(second.changedFiles).toEqual([]);
     expect(second.quarantinedFiles).toEqual([]);
+  });
+});
+
+describe("atomicCopyFile", () => {
+  it("copies via temp+rename and leaves no temp files", async () => {
+    const source = path.join(workDir, "source.bin");
+    const target = path.join(workDir, "nested", "target.bin");
+    await writeFile(source, "atomic-content");
+    await mkdir(path.dirname(target), { recursive: true });
+
+    await atomicCopyFile(source, target);
+
+    expect(await readFile(target, "utf8")).toBe("atomic-content");
+    const entries = await readdir(path.dirname(target));
+    expect(entries).toEqual(["target.bin"]);
+  });
+
+  it("cleans up the temp file and rejects when the destination cannot be replaced", async () => {
+    const source = path.join(workDir, "source.bin");
+    const targetDir = path.join(workDir, "target-dir");
+    await writeFile(source, "data");
+    await mkdir(targetDir);
+
+    await expect(atomicCopyFile(source, targetDir, { delayMs: () => 1 })).rejects.toThrow();
+
+    const entries = (await readdir(workDir)).sort();
+    expect(entries.filter((name) => name.includes(".krofn-tmp-"))).toEqual([]);
+    expect(entries).toEqual(["game", "source.bin", "target-dir"]);
+  });
+
+  it("does not create the target or leave temp files when the source is missing", async () => {
+    const target = path.join(workDir, "missing-target.bin");
+    await expect(atomicCopyFile(path.join(workDir, "nope.bin"), target)).rejects.toThrow();
+    expect(existsSync(target)).toBe(false);
+    expect((await readdir(workDir)).filter((name) => name.includes(".krofn-tmp-"))).toEqual([]);
   });
 });
 

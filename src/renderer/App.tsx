@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { LoaderCircle } from "lucide-react";
-import type { CatalogPackEntry, GameState, ProgressEvent, Settings } from "@shared/types";
+import type {
+  CatalogPackEntry,
+  CrashEvent,
+  DiagnosticsResult,
+  GameState,
+  ProgressEvent,
+  Settings,
+  UpdateEvent,
+} from "@shared/types";
 import { isValidNickname } from "@shared/types";
 import { BackgroundScene } from "./components/BackgroundScene";
 import { TopBar, type CatalogStatusChip } from "./components/TopBar";
@@ -9,6 +17,8 @@ import { PackCarousel } from "./components/PackCarousel";
 import { ActionDock } from "./components/ActionDock";
 import { CatalogStateCard } from "./components/CatalogStateCard";
 import { SettingsDrawer } from "./components/SettingsDrawer";
+import { CrashBanner } from "./components/CrashBanner";
+import { UpdateBanner } from "./components/UpdateBanner";
 import {
   isBusy,
   PHASE_LABEL,
@@ -40,6 +50,13 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [diagnostics, setDiagnostics] = useState<Diagnostics | null>(null);
   const [attemptedPlayWithEmptyNick, setAttemptedPlayWithEmptyNick] = useState(false);
+  const [crash, setCrash] = useState<CrashEvent | null>(null);
+  const [crashLogsBusy, setCrashLogsBusy] = useState(false);
+  const [crashLogsResult, setCrashLogsResult] = useState<DiagnosticsResult | null>(null);
+  const [collectingLogs, setCollectingLogs] = useState(false);
+  const [logsNotice, setLogsNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [updateEvent, setUpdateEvent] = useState<UpdateEvent | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
 
   const refreshCatalog = useCallback(async () => {
     setCatalogRefreshing(true);
@@ -82,6 +99,40 @@ export function App() {
     }
   }, []);
 
+  const collectLogs = useCallback(async (packId: string | undefined, source: "crash" | "top") => {
+    if (source === "crash") setCrashLogsBusy(true);
+    else setCollectingLogs(true);
+    try {
+      const result = await window.krofn.collectLogs(packId);
+      if (source === "crash") {
+        setCrashLogsResult(result);
+      } else {
+        setLogsNotice({
+          ok: result.ok,
+          text: result.ok
+            ? `Ссылка на логи скопирована: ${result.url}`
+            : `Не удалось отправить онлайн (${result.error}). Отчёт сохранён: ${result.filePath}`,
+        });
+      }
+    } catch (collectError) {
+      const message = collectError instanceof Error ? collectError.message : String(collectError);
+      if (source === "crash") {
+        setCrashLogsResult({ ok: false, filePath: "", error: message });
+      } else {
+        setLogsNotice({ ok: false, text: `Не удалось собрать логи: ${message}` });
+      }
+    } finally {
+      if (source === "crash") setCrashLogsBusy(false);
+      else setCollectingLogs(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!logsNotice) return;
+    const timer = window.setTimeout(() => setLogsNotice(null), 10_000);
+    return () => window.clearTimeout(timer);
+  }, [logsNotice]);
+
   useEffect(() => {
     void window.krofn.getSettings().then((loaded) => {
       setSettings(loaded);
@@ -116,9 +167,20 @@ export function App() {
         });
       }
     });
+    const offCrash = window.krofn.onCrash((event: CrashEvent) => {
+      setCrash(event);
+      setCrashLogsResult(null);
+      setCrashLogsBusy(false);
+    });
+    const offUpdate = window.krofn.onUpdateEvent((event: UpdateEvent) => {
+      setUpdateEvent(event);
+      setUpdateDismissed(false);
+    });
     return () => {
       offProgress();
       offGame();
+      offCrash();
+      offUpdate();
     };
   }, [refreshCatalog, loadDiagnostics]);
 
@@ -189,6 +251,8 @@ export function App() {
       return;
     }
     setError(null);
+    setCrash(null);
+    setCrashLogsResult(null);
     setRun("checking");
     setStatus({ text: "Подготовка…" });
     try {
@@ -207,6 +271,8 @@ export function App() {
   const onRepair = async () => {
     if (!selectedPack || busy || run === "running") return;
     setError(null);
+    setCrash(null);
+    setCrashLogsResult(null);
     setRun("checking");
     setStatus({ text: "Проверка и восстановление…" });
     try {
@@ -285,11 +351,43 @@ export function App() {
       <TopBar
         catalog={catalogChip}
         settingsOpen={settingsOpen}
+        collectingLogs={collectingLogs}
+        onCollectLogs={() => void collectLogs(selectedPack?.id, "top")}
         onToggleSettings={() => {
           setSettingsOpen((v) => !v);
           void loadDiagnostics();
         }}
       />
+
+      <div className="banners-layer">
+        {crash && (
+          <CrashBanner
+            crash={crash}
+            busy={crashLogsBusy}
+            result={crashLogsResult}
+            onCopyLogs={() => void collectLogs(crash.packId, "crash")}
+            onDismiss={() => {
+              setCrash(null);
+              setCrashLogsResult(null);
+            }}
+          />
+        )}
+        {updateEvent && !updateDismissed && (
+          <UpdateBanner
+            event={updateEvent}
+            onUpdate={() => void window.krofn.startUpdate()}
+            onDismiss={() => setUpdateDismissed(true)}
+          />
+        )}
+        {logsNotice && (
+          <div className={`logs-toast ${logsNotice.ok ? "ok" : "warn"}`} role="status">
+            <span>{logsNotice.text}</span>
+            <button type="button" className="banner-close" onClick={() => setLogsNotice(null)} aria-label="Скрыть уведомление">
+              ×
+            </button>
+          </div>
+        )}
+      </div>
 
       <main className="content">
         <NicknameField
@@ -367,11 +465,13 @@ export function App() {
         selectedPackName={selectedPack?.name ?? null}
         busy={phaseBusy}
         gameRunning={run === "running"}
+        collectingLogs={collectingLogs}
         onRamChange={(ramMb) => void onRamChange(ramMb)}
         onRepair={() => {
           setSettingsOpen(false);
           void onRepair();
         }}
+        onCollectLogs={() => void collectLogs(selectedPack?.id, "top")}
       />
     </div>
   );

@@ -2,14 +2,28 @@
 
 import { app, BrowserWindow, ipcMain } from "electron";
 import path from "node:path";
-import { DEFAULT_CATALOG_URL, MAX_RAM_MB, MIN_RAM_MB, type Catalog, type CatalogFetchInfo, type GameState, type ProgressEvent, type Settings } from "@shared/types";
+import {
+  DEFAULT_CATALOG_URL,
+  MAX_RAM_MB,
+  MIN_RAM_MB,
+  isValidPackId,
+  type Catalog,
+  type CatalogFetchInfo,
+  type CrashEvent,
+  type GameState,
+  type ProgressEvent,
+  type Settings,
+  type UpdateEvent,
+} from "@shared/types";
 import { LauncherOrchestrator } from "./orchestrator";
+import { UpdateManager } from "./updater";
 
 // Force %LOCALAPPDATA%/KrofnLauncher as userData (never roaming %APPDATA%).
 app.setPath("userData", resolveUserDataDir());
 
 let mainWindow: BrowserWindow | null = null;
 let orchestrator: LauncherOrchestrator | null = null;
+let updateManager: UpdateManager | null = null;
 
 function resolveUserDataDir(): string {
   const localAppData = process.env["LOCALAPPDATA"];
@@ -58,7 +72,12 @@ function createWindow(): BrowserWindow {
   return window;
 }
 
-function registerIpc(orchestrator: LauncherOrchestrator): void {
+function requirePackId(value: unknown): string {
+  if (!isValidPackId(value)) throw new Error("Некорректный идентификатор сборки.");
+  return value;
+}
+
+function registerIpc(orchestrator: LauncherOrchestrator, updater: UpdateManager): void {
   ipcMain.handle("krofn:getCatalog", async (): Promise<{ catalog: Catalog | null; info: CatalogFetchInfo }> => {
     return orchestrator.getCatalog();
   });
@@ -74,14 +93,13 @@ function registerIpc(orchestrator: LauncherOrchestrator): void {
   );
 
   ipcMain.handle("krofn:getPackStatus", async (_event, packId: unknown) => {
-    if (typeof packId !== "string") throw new Error("packId must be a string");
-    return orchestrator.getPackStatus(packId);
+    return orchestrator.getPackStatus(requirePackId(packId));
   });
 
   ipcMain.handle("krofn:play", async (_event, packId: unknown, options: unknown) => {
-    if (typeof packId !== "string") throw new Error("packId must be a string");
+    const validPackId = requirePackId(packId);
     const repair = typeof options === "object" && options !== null && (options as { repair?: boolean }).repair === true;
-    return orchestrator.play(packId, { repair });
+    return orchestrator.play(validPackId, { repair });
   });
 
   ipcMain.handle("krofn:cancel", async () => orchestrator.cancelPlay());
@@ -90,9 +108,13 @@ function registerIpc(orchestrator: LauncherOrchestrator): void {
   ipcMain.handle("krofn:openDataFolder", async () => orchestrator.openDataFolder());
   ipcMain.handle("krofn:getDiagnostics", async () => orchestrator.getDiagnostics());
   ipcMain.handle("krofn:openInstance", async (_event, packId: unknown) => {
-    if (typeof packId !== "string") throw new Error("packId must be a string");
-    await orchestrator.openInstanceFolder(packId);
+    await orchestrator.openInstanceFolder(requirePackId(packId));
   });
+  ipcMain.handle("krofn:collectLogs", async (_event, packId: unknown) => {
+    if (packId === undefined || packId === null) return orchestrator.collectLogs();
+    return orchestrator.collectLogs(requirePackId(packId));
+  });
+  ipcMain.handle("krofn:startUpdate", async () => updater.startUpdate());
 
   // Frameless window chrome. Intentionally narrow: only what the custom
   // topbar buttons need — no generic "execute any window command" surface.
@@ -104,14 +126,25 @@ function registerIpc(orchestrator: LauncherOrchestrator): void {
   });
 }
 
-function broadcast(event: { channel: "progress"; data: ProgressEvent } | { channel: "game"; data: GameState }): void {
+function broadcast(
+  event:
+    | { channel: "progress"; data: ProgressEvent }
+    | { channel: "game"; data: GameState }
+    | { channel: "crash"; data: CrashEvent }
+    | { channel: "update"; data: UpdateEvent },
+): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.webContents.send(event.channel === "progress" ? "krofn:progress" : "krofn:game", event.data);
+  mainWindow.webContents.send(`krofn:${event.channel}`, event.data);
 }
 
 app.whenReady().then(() => {
   orchestrator = new LauncherOrchestrator(broadcast);
-  registerIpc(orchestrator);
+  updateManager = new UpdateManager(
+    (event) => broadcast({ channel: "update", data: event }),
+    (line) => void orchestrator?.log(line),
+  );
+  registerIpc(orchestrator, updateManager);
+  updateManager.init();
   void orchestrator.writeDebugInfo();
   const win = createWindow();
   if (mainWindow !== win) {
@@ -122,6 +155,10 @@ app.whenReady().then(() => {
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+app.on("before-quit", () => {
+  updateManager?.dispose();
 });
 
 app.on("window-all-closed", () => {

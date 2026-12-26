@@ -2,7 +2,16 @@
 // only the explicit channels below.
 
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { Catalog, CatalogFetchInfo, GameState, ProgressEvent, Settings } from "@shared/types";
+import type {
+  Catalog,
+  CatalogFetchInfo,
+  CrashEvent,
+  DiagnosticsResult,
+  GameState,
+  ProgressEvent,
+  Settings,
+  UpdateEvent,
+} from "@shared/types";
 
 export interface KrofnPreloadBridge {
   getCatalog(): Promise<{ catalog: Catalog | null; info: CatalogFetchInfo }>;
@@ -15,10 +24,14 @@ export interface KrofnPreloadBridge {
   openInstanceFolder(packId: string): Promise<void>;
   openDataFolder(): Promise<void>;
   getDiagnostics(): Promise<{ appVersion: string; electronVersion: string; dataDir: string; catalogUrl: string }>;
+  collectLogs(packId?: string): Promise<DiagnosticsResult>;
+  startUpdate(): Promise<void>;
   windowMinimize(): Promise<void>;
   windowClose(): Promise<void>;
   onProgress(handler: (event: ProgressEvent) => void): () => void;
   onGameEvent(handler: (event: GameState) => void): () => void;
+  onCrash(handler: (event: CrashEvent) => void): () => void;
+  onUpdateEvent(handler: (event: UpdateEvent) => void): () => void;
 }
 
 function subscribe<T>(channel: string, handler: (payload: T) => void): () => void {
@@ -50,10 +63,14 @@ const bridge: KrofnPreloadBridge = {
   openInstanceFolder: (packId) => cleanInvoke(ipcRenderer.invoke("krofn:openInstance", packId)),
   openDataFolder: () => cleanInvoke(ipcRenderer.invoke("krofn:openDataFolder")),
   getDiagnostics: () => cleanInvoke(ipcRenderer.invoke("krofn:getDiagnostics")),
+  collectLogs: (packId) => cleanInvoke(ipcRenderer.invoke("krofn:collectLogs", packId)),
+  startUpdate: () => cleanInvoke(ipcRenderer.invoke("krofn:startUpdate")),
   windowMinimize: () => cleanInvoke(ipcRenderer.invoke("krofn:winMinimize")),
   windowClose: () => cleanInvoke(ipcRenderer.invoke("krofn:winClose")),
   onProgress: (handler) => subscribe<ProgressEvent>("krofn:progress", handler),
   onGameEvent: (handler) => subscribe<GameState>("krofn:game", handler),
+  onCrash: (handler) => subscribe<CrashEvent>("krofn:crash", handler),
+  onUpdateEvent: (handler) => subscribe<UpdateEvent>("krofn:update", handler),
 };
 
 contextBridge.exposeInMainWorld("krofn", bridge);

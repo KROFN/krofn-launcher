@@ -1,4 +1,4 @@
-import { Minus, Settings as SettingsIcon, X } from "lucide-react";
+import { FileText, LoaderCircle, Minus, Settings as SettingsIcon, X } from "lucide-react";
 
 export interface CatalogStatusChip {
   dot: "ok" | "warn" | "danger";
@@ -10,6 +10,8 @@ export interface CatalogStatusChip {
 interface TopBarProps {
   catalog: CatalogStatusChip;
   settingsOpen: boolean;
+  collectingLogs: boolean;
+  onCollectLogs: () => void;
   onToggleSettings: () => void;
 }
 
@@ -18,7 +20,7 @@ interface TopBarProps {
  * buttons opt out explicitly. The catalog status doubles as the brand
  * subtitle required by the composition spec.
  */
-export function TopBar({ catalog, settingsOpen, onToggleSettings }: TopBarProps) {
+export function TopBar({ catalog, settingsOpen, collectingLogs, onCollectLogs, onToggleSettings }: TopBarProps) {
   return (
     <header className="topbar">
       <div className="brand-block">
@@ -30,6 +32,20 @@ export function TopBar({ catalog, settingsOpen, onToggleSettings }: TopBarProps)
       </div>
 
       <div className="window-chrome">
+        <button
+          type="button"
+          className="logs-btn"
+          title="Собрать логи и скопировать ссылку"
+          onClick={onCollectLogs}
+          disabled={collectingLogs}
+        >
+          {collectingLogs ? (
+            <LoaderCircle size={15} className="spin" aria-hidden="true" />
+          ) : (
+            <FileText size={15} aria-hidden="true" />
+          )}
+          <span>Собрать логи</span>
+        </button>
         <button
           type="button"
           className={`settings-btn ${settingsOpen ? "is-open" : ""}`}

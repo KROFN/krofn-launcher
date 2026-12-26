@@ -58,6 +58,11 @@ export interface BuildPlanOptions {
   jail?: TargetJail;
   /** Pre-scanned local files (tests). When omitted the planner scans the game dir. */
   scan?: ScannedFile[];
+  /**
+   * Repair mode: restore seed-if-missing files that no longer match the pack
+   * (the local copy is backed up first). User saves/options remain untouched.
+   */
+  repair?: boolean;
 }
 
 export async function buildPlan(options: BuildPlanOptions): Promise<SyncPlan> {
@@ -93,7 +98,7 @@ export async function buildPlan(options: BuildPlanOptions): Promise<SyncPlan> {
     }
 
     if (local) {
-      if (manifestFile.policy === "enforce") {
+      if (manifestFile.policy === "enforce" || options.repair === true) {
         entries.push({
           action: "backup_replace",
           path: safePath.relativePath,

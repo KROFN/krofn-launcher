@@ -5,3 +5,5 @@ dist/
 .DS_Store
 scripts/smoke-bundle.cjs
 _study/tmp/
+_study/shots/
+_study/dev-cache-2pack.json

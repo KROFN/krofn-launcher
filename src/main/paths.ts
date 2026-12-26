@@ -2,6 +2,7 @@
 // Deliberately NOT roaming %APPDATA% and NOT the shared .minecraft.
 
 import path from "node:path";
+import { PACK_ID_PATTERN, isValidPackId } from "@shared/types";
 
 export interface LauncherPaths {
   root: string;
@@ -43,8 +44,27 @@ function resolveLocalAppData(): string {
   return path.join(process.env["HOME"] ?? process.cwd(), ".local", "share");
 }
 
+export class InvalidPackIdError extends Error {
+  constructor(public readonly packId: unknown) {
+    super(`Некорректный идентификатор сборки: ${String(packId)}.`);
+    this.name = "InvalidPackIdError";
+  }
+}
+
+/** Throws unless `packId` matches the strict pattern and cannot escape instancesDir. */
+export function assertValidPackId(packId: unknown): asserts packId is string {
+  if (!isValidPackId(packId) || !PACK_ID_PATTERN.test(packId)) {
+    throw new InvalidPackIdError(packId);
+  }
+}
+
 export function instanceDirs(paths: LauncherPaths, packId: string): { instanceDir: string; gameDir: string } {
-  const instanceDir = path.join(paths.instancesDir, packId);
+  assertValidPackId(packId);
+  const instanceDir = path.resolve(paths.instancesDir, packId);
+  const relative = path.relative(path.resolve(paths.instancesDir), instanceDir);
+  if (relative.length === 0 || relative.startsWith("..") || path.isAbsolute(relative) || relative.includes(path.sep)) {
+    throw new InvalidPackIdError(packId);
+  }
   const gameDir = path.join(instanceDir, "game");
   return { instanceDir, gameDir };
 }

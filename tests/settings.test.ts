@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
@@ -61,6 +61,37 @@ describe("settings store", () => {
     await saveSettings(settingsPath(), { nickname: "Krofne" });
     const raw = await readFile(settingsPath(), "utf8");
     expect(JSON.parse(raw).nickname).toBe("Krofne");
+  });
+
+  it("backs up a corrupted settings.json, resets to defaults and reports a warning", async () => {
+    const warnings: string[] = [];
+    await writeFile(settingsPath(), "{ broken json", "utf8");
+    const loaded = await loadSettings(settingsPath(), { onCorrupt: (message) => warnings.push(message) });
+    expect(loaded).toEqual(DEFAULT_SETTINGS);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/settings\.json повреждён/);
+    expect(warnings[0]).toContain(".corrupt-");
+    const files = await readdir(workDir);
+    const backup = files.find((name) => /^settings\.json\.corrupt-.*\.bak$/.test(name));
+    expect(backup).toBeDefined();
+    expect(await readFile(path.join(workDir, backup!), "utf8")).toBe("{ broken json");
+    expect(files).not.toContain("settings.json");
+  });
+
+  it("treats a non-object settings.json as corrupt", async () => {
+    const warnings: string[] = [];
+    await writeFile(settingsPath(), JSON.stringify(["not", "an", "object"]), "utf8");
+    const loaded = await loadSettings(settingsPath(), { onCorrupt: (message) => warnings.push(message) });
+    expect(loaded).toEqual(DEFAULT_SETTINGS);
+    expect(warnings).toHaveLength(1);
+  });
+
+  it("does not create a backup for a missing settings file", async () => {
+    const warnings: string[] = [];
+    const loaded = await loadSettings(settingsPath(), { onCorrupt: (message) => warnings.push(message) });
+    expect(loaded).toEqual(DEFAULT_SETTINGS);
+    expect(warnings).toEqual([]);
+    expect(await readdir(workDir)).toEqual([]);
   });
 });
 

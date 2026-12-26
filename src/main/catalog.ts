@@ -10,6 +10,15 @@ import type {
   CatalogPackEntry,
 } from "@shared/types";
 import { isHttpsUrl } from "./sync/manifest";
+import {
+  DEFAULT_HTTP_ATTEMPTS,
+  DEFAULT_HTTP_TIMEOUT_MS,
+  createAttemptSignal,
+  delay,
+  isExternalAbort,
+  isTransientHttpStatus,
+  retryDelayMs,
+} from "./http";
 
 const PACK_ID_PATTERN = /^[a-z0-9][a-z0-9-]{2,63}$/;
 const CATALOG_MAX_BYTES = 2 * 1024 * 1024;
@@ -179,32 +188,24 @@ export interface FetchCatalogOptions {
 
 export async function fetchCatalog(options: FetchCatalogOptions): Promise<{ catalog: Catalog; info: CatalogFetchInfo }> {
   await mkdir(path.dirname(options.cachePath), { recursive: true });
-  const maxAttempts = Math.max(1, options.attempts ?? 3);
   let lastError: unknown;
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      const text = await fetchCatalogText(options.url, options.signal);
-      const catalog = parseAndValidate(text, options.url);
-      const fetchedAt = new Date().toISOString();
-      await writeFile(
-        options.cachePath,
-        `${JSON.stringify({ fetchedAt, url: options.url, catalog }, null, 2)}\n`,
-        "utf8",
-      );
-      return {
-        catalog,
-        info: { source: "network", fetchedAt, url: options.url },
-      };
-    } catch (error) {
-      if ((error as Error)?.name === "AbortError") throw error;
-      lastError = error;
-      // Only network-level failures are retried; 404/403/bad JSON/validation
-      // failures are deterministic and answered immediately.
-      const retryable = !(error instanceof CatalogError) || error.kind === "network";
-      if (!retryable || attempt >= maxAttempts) break;
-      await new Promise((resolve) => setTimeout(resolve, 800 * attempt));
-    }
+  try {
+    const text = await fetchCatalogText(options.url, options.signal, Math.max(1, options.attempts ?? DEFAULT_HTTP_ATTEMPTS));
+    const catalog = parseAndValidate(text, options.url);
+    const fetchedAt = new Date().toISOString();
+    await writeFile(
+      options.cachePath,
+      `${JSON.stringify({ fetchedAt, url: options.url, catalog }, null, 2)}\n`,
+      "utf8",
+    );
+    return {
+      catalog,
+      info: { source: "network", fetchedAt, url: options.url },
+    };
+  } catch (error) {
+    if ((error as Error)?.name === "AbortError" || options.signal?.aborted) throw error;
+    lastError = error;
   }
 
   // Refresh failed — fall back to the last known-good cached catalog, but
@@ -232,19 +233,46 @@ function parseAndValidate(text: string, url: string): Catalog {
   return validateCatalog(parsed);
 }
 
-async function fetchCatalogText(url: string, signal: AbortSignal | undefined): Promise<string> {
-  const response = await fetch(url, { signal, redirect: "follow" });
-  if (response.url && new URL(response.url).protocol !== "https:") {
-    throw new CatalogError("URL каталога был перенаправлен на не-https.", "invalid");
+async function fetchCatalogText(
+  url: string,
+  signal: AbortSignal | undefined,
+  attempts: number,
+): Promise<string> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const response = await fetch(url, {
+        signal: createAttemptSignal(signal, DEFAULT_HTTP_TIMEOUT_MS),
+        redirect: "follow",
+      });
+      if (response.url && new URL(response.url).protocol !== "https:") {
+        throw new CatalogError("URL каталога был перенаправлен на не-https.", "invalid");
+      }
+      if (!response.ok) {
+        const failure = httpFailure(response.status, url);
+        if (isTransientHttpStatus(response.status) && attempt < attempts) {
+          lastError = failure;
+          await delay(retryDelayMs(attempt));
+          continue;
+        }
+        throw failure;
+      }
+      const text = await response.text();
+      if (text.length > CATALOG_MAX_BYTES) {
+        throw new CatalogError("Каталог слишком большой (>2 МБ).", "invalid");
+      }
+      return text;
+    } catch (error) {
+      if (error instanceof CatalogError) throw error;
+      if (isExternalAbort(error, signal)) throw error;
+      lastError = error;
+      if (attempt < attempts) {
+        await delay(retryDelayMs(attempt));
+        continue;
+      }
+    }
   }
-  if (!response.ok) {
-    throw httpFailure(response.status, url);
-  }
-  const text = await response.text();
-  if (text.length > CATALOG_MAX_BYTES) {
-    throw new CatalogError("Каталог слишком большой (>2 МБ).", "invalid");
-  }
-  return text;
+  throw lastError instanceof Error ? lastError : new Error(String(lastError ?? "Не удалось загрузить каталог"));
 }
 
 interface CatalogCacheFile {

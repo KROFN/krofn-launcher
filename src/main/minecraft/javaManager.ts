@@ -6,10 +6,12 @@
 // Our downloader reuses the launcher's verified-download machinery
 // (https-only, size+SHA-1 verification, atomic writes, retries, timeouts).
 
-import { existsSync } from "node:fs";
-import { chmod, mkdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { createReadStream, createWriteStream, existsSync } from "node:fs";
+import { chmod, copyFile, mkdir, rename, rm, stat, symlink } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { fetchJavaRuntimeManifest, resolveJava, type JavaRuntimeManifest } from "@xmcl/installer";
 
 export class JavaManagerError extends Error {
@@ -110,19 +112,24 @@ export interface EnsureJavaOptions {
   javaDir: string;
   requiredMajor: number;
   signal?: AbortSignal;
+  /** Re-verify every runtime file against Mojang's SHA-1 manifest and re-download corrupted ones. */
+  repair?: boolean;
   onProgress?: (message: string, percent?: number) => void;
 }
 
 export async function ensureJava(options: EnsureJavaOptions): Promise<ManagedJava> {
-  const { javaDir, requiredMajor, signal, onProgress } = options;
+  const { javaDir, requiredMajor, signal, onProgress, repair = false } = options;
   const candidates = TARGET_CANDIDATES[requiredMajor] ?? [`java-runtime-${requiredMajor}`];
 
   onProgress?.(`Проверка Java ${requiredMajor}`);
   const existing = await resolveManagedJava(javaDir, requiredMajor, candidates);
-  if (existing) return existing;
+  if (existing && !repair) return existing;
+  // On repair re-verify the already installed runtime first, then fall back to
+  // the remaining candidates (e.g. if the runtime is missing or broken).
+  const targetsToTry = existing ? [existing.runtimeTarget, ...candidates.filter((target) => target !== existing.runtimeTarget)] : candidates;
 
-  for (const target of candidates) {
-    onProgress?.(`Загрузка Java ${requiredMajor} (${target})`);
+  for (const target of targetsToTry) {
+    onProgress?.(repair && existing ? `Проверка файлов Java ${requiredMajor} (${target})` : `Загрузка Java ${requiredMajor} (${target})`);
     let manifest: JavaRuntimeManifest;
     try {
       manifest = await fetchJavaRuntimeManifest({ target });
@@ -244,8 +251,9 @@ async function installJavaRuntime(
     );
   }
 
-  // Links after files exist (Windows may refuse without privileges; Mojang
-  // windows manifests normally contain none).
+  // Links after files exist. Never use symlink(..., "junction") for files: it
+  // needs privileges on Windows and junctions are directory-only. A plain copy
+  // is always safe and works without admin rights.
   for (const [relativePath, entry] of entries) {
     if (entry.type !== "link" || !entry.target) continue;
     const linkPath = path.join(destination, relativePath);
@@ -253,17 +261,19 @@ async function installJavaRuntime(
     assertInsideJavaDir(destination, linkPath);
     assertInsideJavaDir(destination, targetPath);
     if (existsSync(linkPath)) continue;
-    try {
-      await symlink(targetPath, linkPath, "junction");
-    } catch {
-      // Without privilege a junction may fail; fall back to copying the target.
+    await mkdir(path.dirname(linkPath), { recursive: true });
+    if (process.platform !== "win32") {
       try {
-        await rm(linkPath, { force: true });
-        const { copyFile } = await import("node:fs/promises");
-        await copyFile(targetPath, linkPath);
+        await symlink(targetPath, linkPath);
+        continue;
       } catch {
-        // Leave missing: java usually works without the failing link.
+        // Fall through to a clean copy.
       }
+    }
+    try {
+      await copyFile(targetPath, linkPath);
+    } catch {
+      // Leave missing: java usually works without the failing link.
     }
   }
 }
@@ -280,9 +290,9 @@ async function downloadRuntimeFile(
   await mkdir(path.dirname(absolutePath), { recursive: true });
 
   if (existsSync(absolutePath)) {
-    const fileStat = await import("node:fs/promises").then((fs) => fs.stat(absolutePath));
+    const fileStat = await stat(absolutePath);
     if (fileStat.isFile() && fileStat.size === raw.size && (await sha1File(absolutePath)) === raw.sha1) {
-      return; // already installed
+      return; // already installed and verified
     }
   }
 
@@ -297,11 +307,27 @@ async function downloadRuntimeFile(
       const response = await fetch(raw.url, { signal: combined, redirect: "follow" });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       if (response.url && new URL(response.url).protocol !== "https:") throw new Error("non-https redirect");
-      const buffer = Buffer.from(await response.arrayBuffer());
-      if (buffer.length !== raw.size) throw new Error(`размер ${buffer.length} != ${raw.size}`);
-      const sha1 = createHash("sha1").update(buffer).digest("hex");
+      if (!response.body) throw new Error("empty response body");
+
+      // Stream to disk while hashing and counting — never buffer a whole JRE file in memory.
+      const hash = createHash("sha1");
+      let received = 0;
+      const source = Readable.fromWeb(response.body as import("node:stream/web").ReadableStream);
+      const verifier = new Transform({
+        transform(chunk: Buffer, _encoding, callback) {
+          received += chunk.length;
+          if (received > raw.size) {
+            callback(new Error(`размер ${received} > ${raw.size}`));
+            return;
+          }
+          hash.update(chunk);
+          callback(null, chunk);
+        },
+      });
+      await pipeline(source, verifier, createWriteStream(tempPath));
+      if (received !== raw.size) throw new Error(`размер ${received} != ${raw.size}`);
+      const sha1 = hash.digest("hex");
       if (sha1 !== raw.sha1) throw new Error(`SHA-1 mismatch (${sha1} != ${raw.sha1})`);
-      await writeFile(tempPath, buffer);
       await rm(absolutePath, { force: true });
       await rename(tempPath, absolutePath);
       if (entry.executable && process.platform !== "win32") {
@@ -321,7 +347,13 @@ async function downloadRuntimeFile(
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
-async function sha1File(filePath: string): Promise<string> {
-  const { readFile } = await import("node:fs/promises");
-  return createHash("sha1").update(await readFile(filePath)).digest("hex");
+/** Streaming SHA-1 — large runtime files are hashed chunk by chunk. */
+export async function sha1File(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash("sha1");
+    const stream = createReadStream(filePath);
+    stream.on("data", (chunk) => hash.update(chunk));
+    stream.on("error", reject);
+    stream.on("end", () => resolve(hash.digest("hex")));
+  });
 }

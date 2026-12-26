@@ -7,8 +7,8 @@ import path from "node:path";
 import { createTargetJail, type TargetJail } from "./pathJail";
 import { buildPlan, type SyncPlan } from "./planner";
 import { ensureFilesInVerifiedCache, type Downloader, type DownloadProgress } from "./verifiedCache";
-import { createTransaction, markTransaction, recordBackup, recordOperation, recordQuarantine } from "./transaction";
-import { backupFileForReplace, copyVerifiedFileIntoPlace, quarantineFile, restoreBackup } from "./mutation";
+import { createTransaction, markTransaction, recordBackup, recordCreatedFile, recordOperation, recordQuarantine } from "./transaction";
+import { backupFileForReplace, copyVerifiedFileIntoPlace, quarantineFile, removeCreatedFile, restoreBackup } from "./mutation";
 import { verifyFinalManifestState } from "./finalVerification";
 
 export interface InstanceState {
@@ -32,6 +32,8 @@ export interface SyncOptions {
   cacheRoot: string;
   versionId: string;
   signal?: AbortSignal;
+  /** Force full re-verification and restore seed-if-missing files from the pack. */
+  repair?: boolean;
   downloader?: Downloader;
   onDownloadProgress?: (progress: DownloadProgress) => void;
   onStage?: (stage: "plan" | "download" | "apply" | "verify", message: string) => void;
@@ -49,7 +51,7 @@ export interface SyncResult {
 export async function syncInstance(options: SyncOptions): Promise<SyncResult> {
   const { manifest } = options;
   options.onStage?.("plan", "Планирование изменений сборки");
-  const plan = await buildPlan({ manifest, gameDir: options.gameDir });
+  const plan = await buildPlan({ manifest, gameDir: options.gameDir, repair: options.repair });
 
   // Hash the raw manifest text itself (stable across runs).
   const rawManifestSha = createHash("sha512").update(options.manifestRaw, "utf8").digest("hex");
@@ -117,6 +119,7 @@ export async function syncInstance(options: SyncOptions): Promise<SyncResult> {
         const cachePath = resolvedCache.get(entry.path);
         if (!cachePath) throw new Error(`No verified cache entry for ${entry.path}`);
         await copyVerifiedFileIntoPlace({ jail, sourceAbsolutePath: cachePath, targetRelativePath: entry.path });
+        if (entry.action === "download_install") await recordCreatedFile(transaction, entry.path);
         changedFiles.push(entry.path);
         await recordOperation(transaction, entry.action, entry.path);
       } else if (entry.action === "download_seed") {
@@ -126,6 +129,7 @@ export async function syncInstance(options: SyncOptions): Promise<SyncResult> {
         const exists = await fileExists(jail.resolve(entry.path).absolutePath);
         if (!exists) {
           await copyVerifiedFileIntoPlace({ jail, sourceAbsolutePath: cachePath, targetRelativePath: entry.path });
+          await recordCreatedFile(transaction, entry.path);
           changedFiles.push(entry.path);
           await recordOperation(transaction, "download_seed", entry.path);
         }
@@ -140,18 +144,36 @@ export async function syncInstance(options: SyncOptions): Promise<SyncResult> {
     await markTransaction(transaction, "completed");
   } catch (error) {
     await markTransaction(transaction, "failed", error).catch(() => undefined);
-    // Best-effort rollback: restore replaced files and quarantined mods.
-    try {
-      for (const backup of [...transaction.journal.backupRecords].reverse()) {
+    // Best-effort rollback: delete files created by this transaction, restore
+    // replaced files and quarantined mods. Every step is attempted even if an
+    // earlier one fails.
+    const rollbackErrors: unknown[] = [];
+    for (const record of [...transaction.journal.createdRecords].reverse()) {
+      try {
+        await removeCreatedFile({ jail, targetRelativePath: record.path });
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError);
+      }
+    }
+    for (const backup of [...transaction.journal.backupRecords].reverse()) {
+      try {
         await restoreBackup({ jail, backupRelativePath: backup.backupPath, targetRelativePath: backup.path });
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError);
       }
-      for (const record of [...transaction.journal.quarantineRecords].reverse()) {
+    }
+    for (const record of [...transaction.journal.quarantineRecords].reverse()) {
+      try {
         await quarantineFile({ jail, fromRelativePath: record.to, toRelativePath: record.from });
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError);
       }
-      await markTransaction(transaction, "rolled_back");
-    } catch (rollbackError) {
+    }
+    if (rollbackErrors.length > 0) {
       // Rollback failure is recorded in the journal; backups are kept on disk.
-      await markTransaction(transaction, "failed", rollbackError).catch(() => undefined);
+      await markTransaction(transaction, "failed", rollbackErrors[0]).catch(() => undefined);
+    } else {
+      await markTransaction(transaction, "rolled_back").catch(() => undefined);
     }
     throw error;
   }
