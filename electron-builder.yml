@@ -17,6 +17,7 @@ publish:
   provider: github
   owner: KROFN
   repo: krofn-launcher
+  releaseType: release
 
 win:
   icon: build/icon.ico
